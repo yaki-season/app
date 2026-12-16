@@ -6,10 +6,19 @@ import {
   FIXED_CHARACTER,
   S0_D4_STORY_SCENES,
   S0_INTERACTIONS,
+  d2ClosingText,
   speakerById,
   validateS0D4Content,
 } from './scenario/s0-d3-content.js';
 import { S0D3CampaignBridge } from './scenario/s0-d3-campaign.js';
+import { loadGuestPortraits } from './render/guestPortraits.js';
+import { announceOpening } from './render/eveningPrep.js';
+import { streetReport } from './domain/businessDay/streetSeasons.js';
+import { nightRecords } from './domain/businessDay/nightIncidents.js';
+import { pairHistory } from './scenario/guestRelationships.js';
+import { STORY_GUESTS } from './domain/businessDay/storyGuests.js';
+import { relationshipButton } from './render/relationshipBook.js';
+import { openingVersion } from './domain/businessDay/evening.js';
 import { renderReputationMarket } from './render/reputationMarketUi.js';
 import { dayOrdinalDay } from './content/dayOrdinal.js';
 import { assertGrillMarketConfig } from './domain/progression/grillSlots.js';
@@ -203,7 +212,7 @@ function renderStoryPortrait(speaker, activeDialogueId) {
     return;
   }
   storyPortrait = attachPreparedImage(storyPortrait, asset.url);
-  storyPortrait.alt = `${speaker.displayName} 이야기 초상`;
+  storyPortrait.alt = `${speaker.displayName}의 초상`;
   storyPortrait.dataset.stateVariant = variants[activeDialogueId] ?? (isAki ? 'fatigue' : 'calm');
   storyPortrait.hidden = false;
   visualPlaceholder.dataset.assetMode = 'approved';
@@ -232,6 +241,7 @@ async function loadRuntimeAssets() {
     const response = await fetch(manifestUrl, { signal:AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error('장면 목록을 불러오지 못했습니다.');
     approvedRuntimeAssets = indexApprovedRuntimeAssets(await response.json());
+    loadGuestPortraits(approvedRuntimeAssets);
   } catch (error) {
     throw new Error('장면을 준비하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.', { cause:error });
   }
@@ -387,8 +397,8 @@ function renderS0() {
   }
   setIds({ screen: step.screenId, state: step.stateId, scene: 'SCN-S0-INTERACTION', dialogue: 'none' });
   const narration = step.phaseId === 'exterior-key'
-    ? '비가 막 그친 골목 끝에 가게가 있었다. 문 앞에 서자 발치의 황동 열쇠가 먼저 눈에 들어왔다. 할아버지가 쓰던 열쇠였다.'
-    : '열쇠를 쥔 손이 차가웠다. 자물쇠 앞에서 잠시 멈췄다. 문 너머에는 할아버지가 쓰던 카운터와 차가운 화로가 기다리고 있었다.';
+    ? '비가 그치자 아키는 가게 앞에 짐을 담을 상자를 내려놓았다. 주머니에서 꺼내다 놓친 황동 열쇠가 문턱에 걸렸다.'
+    : '할아버지가 쓰시던 열쇠가 자물쇠에 걸려 돌지 않았다. 아버지는 이럴 때 문을 살짝 들어 올리셨다.';
   content.innerHTML = `<p class="scene-narration">${narration}</p>`;
   actions.replaceChildren(button(step.actionLabel, () => {
     sfx(s0Index === 0 ? 'SFX-S0-KEY-PICK' : 'SFX-S0-GATE-OPEN');
@@ -450,7 +460,10 @@ function renderStory() {
     renderStoryPortrait(speaker, line.dialogueId);
   }
   setIds({ screen: story.screenId, state: `${story.dayId}-${story.timing}`, scene: story.sceneId, dialogue: line.dialogueId });
-  content.innerHTML = `<p class="speaker">${speaker.displayName}</p><p class="dialogue">${line.text}</p>`;
+  const text = line.dialogueId === 'DLG-D2-POST-001'
+    ? d2ClosingText(campaignBridge.getState()?.story?.flagIds)
+    : line.text;
+  content.innerHTML = `<p class="speaker">${speaker.displayName}</p><p class="dialogue">${text}</p>`;
   const lastLine = lineIndex === story.lines.length - 1;
   const dayStartLabels = {
     D1: '영업 준비',
@@ -515,7 +528,8 @@ async function advanceAfterStory(story) {
 }
 
 function renderDayPrep() {
-  heading.textContent = `${dayOrdinalDay(dayId)} 영업 준비`;
+  const serviceNumber = campaignBridge.getState().campaign.serviceNumber;
+  heading.textContent = `${dayOrdinalDay(serviceNumber ?? dayId)} 영업 준비`;
   hideStoryPortrait();
   hideStoryIllustration();
   hideStoryBackground();
@@ -523,9 +537,17 @@ function renderDayPrep() {
   renderReputationMarket({
     content, actions, config: grillSlotConfig, error: grillSlotConfigError, bridge: campaignBridge, dayId,
     isBusinessRunning: () => hasInProgressBusiness(window.localStorage, campaignBridge.getState()),
-    onStart: async () => {
-      const started = await campaignBridge.startDay();
-      if (started.ok) navigateToBusinessDay(dayId);
+    onStart: async draft => {
+      const id = dayId.toLowerCase();
+      const plan = draft && {
+        ...draft, id: crypto.randomUUID(), dayId: id, version: openingVersion(id, campaignBridge.getState()),
+        seed: id === 'd1' ? null : Math.floor(Math.random() * 0xffffffff) + 1,
+      };
+      const started = await campaignBridge.startDay(plan);
+      if (started.ok) {
+        if (plan) await announceOpening();
+        navigateToBusinessDay(dayId);
+      }
       return started;
     },
     onRetry: async () => { await loadGrillSlotConfig(); renderDayPrep(); },
@@ -552,7 +574,7 @@ function renderSettlement() {
   renderStoryBackground(dayId);
   renderStoryPortrait(FIXED_CHARACTER.AKI, 'DLG-D1-POST-002');
   setIds({ screen: 'SCR-POST-SETTLEMENT', state: `${dayId}-settlement-placeholder`, scene: 'none', dialogue: 'none' });
-  content.innerHTML = '<p class="scene-narration">영업이 끝났습니다. 가게를 정리하고 정산을 시작합니다.</p>';
+  content.innerHTML = '<p class="scene-narration">문을 닫았습니다. 가게를 정리하고 장부를 펼칩니다.</p>';
   actions.replaceChildren(button('정산 후 이야기', () => {
     storyIndex += 1;
     lineIndex = 0;
@@ -561,11 +583,34 @@ function renderSettlement() {
   }, true));
 }
 
+function ongoingPage(state) {
+  const number = state.campaign.serviceNumber;
+  const street = streetReport(state);
+  const record = nightRecords(state).at(-1);
+  if (record?.number === number) {
+    const selected = record.scene.choices[record.choice];
+    const summary = state.economy.settlements.at(-1).summary;
+    return { ...D6_EPILOGUE_PAGES[0], kicker: record.scene.kicker ?? '아키의 수첩', title: record.scene.title,
+      paragraphs: selected ? [selected.label, selected.result] : ['오늘은 가만히 듣기만 했다.', record.scene.passResult ?? record.scene.lines.at(-1)[1]],
+      releaseNote: summary.eveningNote };
+  }
+  const pairs = pairHistory(state).filter(pair => pair.last === number);
+  const familiar = pairs[0];
+  const anecdote = familiar
+    ? familiar.members.map(key => STORY_GUESTS[key].name).join(' · ') + '\n' +
+      (familiar.count > 1 ? '두 사람이 가게에서 마주친 게 벌써 ' + familiar.count + '번째다.' : '두 사람이 가게에서 마주친 건 오늘이 처음이다.')
+    : '오늘은 한 사람이 가고 나면 다른 사람이 왔다.';
+  return { ...D6_EPILOGUE_PAGES[0], kicker: street.year + '년 차 ' + street.season + ' · 아키의 수첩', title: '오늘의 만남',
+    paragraphs: [anecdote, street.day === 1 ? street.atmosphere : '내일은 누가 옆자리에 앉을까?'],
+    releaseNote: '장부와 만남 기록을 저장했습니다.' };
+}
+
 function renderEpilogue() {
   const completed = dayId === 'D6';
   const pages = completed ? D6_EPILOGUE_PAGES : dayId === 'D5' ? D5_EPILOGUE_PAGES : D4_EPILOGUE_PAGES;
-  const page = pages[epilogueIndex];
-  heading.textContent = completed ? '여섯째 날 영업을 마치고' : dayId === 'D5' ? '다섯째 날 마감 후' : '넷째 날 마감 후';
+  const serviceNumber = campaignBridge.getState().campaign.serviceNumber;
+  const page = completed && serviceNumber ? ongoingPage(campaignBridge.getState()) : pages[epilogueIndex];
+  heading.textContent = completed ? dayOrdinalDay(serviceNumber ?? dayId) + ' 영업을 마치고' : dayId === 'D5' ? '다섯째 날 마감 후' : '넷째 날 마감 후';
   hideStoryPortrait();
   hideStoryIllustration();
   if (renderEpilogueIllustration(page.illustrationAssetId)) {
@@ -609,6 +654,20 @@ function renderEpilogue() {
   content.replaceChildren(article);
 
   const epilogueActions = [];
+  if (completed) {
+    const stories = relationshipButton(campaignBridge.getState());
+    if (stories) epilogueActions.push(stories);
+    epilogueActions.push(button('시작 화면으로', () => window.location.assign('./public-shell.html')));
+    epilogueActions.push(button('다음 영업 준비', async () => {
+      const result = await campaignBridge.continueEvenings();
+      if (!result.ok) throw new Error(result.error.message);
+      clearFirstOrderRuntime(window.localStorage);
+      mode = 'day-prep';
+      await render();
+    }, true));
+    actions.replaceChildren(...epilogueActions);
+    return;
+  }
   if (epilogueIndex > 0) {
     epilogueActions.push(button('이전 장면', () => {
       epilogueIndex -= 1;
@@ -616,8 +675,7 @@ function renderEpilogue() {
     }));
   }
   const lastPage = epilogueIndex === pages.length - 1;
-  epilogueActions.push(button(completed ? '시작 화면으로' : lastPage ? (dayId === 'D5' ? '여섯째 날 준비' : '다섯째 날 문 열기') : '다음 장면', () => {
-    if (completed) { window.location.assign('./public-shell.html'); return; }
+  epilogueActions.push(button(lastPage ? (dayId === 'D5' ? '여섯째 날 준비' : '다섯째 날 문 열기') : '다음 장면', () => {
     if (lastPage) {
       if (dayId === 'D5') {
         restorePresentationPosition(campaignBridge.getPosition()); render(); return;
@@ -638,7 +696,7 @@ function renderCampaignError(error) {
   hideStoryBackground();
   setIds({ screen: 'SCR-SYS-RECOVERY', state: 'campaign-error', scene: 'none', dialogue: 'none' });
   const title = document.createElement('h2');
-  title.textContent = '진행을 계속할 수 없습니다';
+  title.textContent = '게임을 이어갈 수 없습니다';
   const message = document.createElement('p');
   message.textContent = error.message;
   content.replaceChildren(title, message);
@@ -647,6 +705,12 @@ function renderCampaignError(error) {
 }
 
 function restorePresentationPosition(position, { postDayId = null } = {}) {
+  if (campaignBridge.getState().campaign.serviceNumber) {
+    dayId = 'D6';
+    mode = position.kind === 'epilogue' ? 'epilogue' : 'day-prep';
+    epilogueIndex = 0;
+    return;
+  }
   if (postDayId) {
     const normalizedDayId = postDayId.toUpperCase();
     const alreadyCompleted = campaignBridge.getState()?.campaign?.completedDayIds
@@ -693,7 +757,7 @@ function renderCurrentPresentation() {
 function requiredPresentationUrls({ targetMode = mode, targetS0 = s0Index, targetStory = storyIndex, targetLine = lineIndex } = {}) {
   const url = id => {
     const asset = resolveApprovedRuntimeAsset(approvedRuntimeAssets, id);
-    if (!asset) throw new Error('필요한 장면이 준비되지 않았습니다. 다시 시도해 주세요.');
+    if (!asset) throw new Error('장면을 불러오지 못했습니다. 다시 시도해 주세요.');
     return asset.url;
   };
   if (targetMode === 's0') {
@@ -765,6 +829,7 @@ const scenarioMenu = document.querySelector('#scenario-menu-dialog');
 document.querySelector('#scenario-menu').addEventListener('click', () => scenarioMenu.showModal());
 document.querySelector('#scenario-menu-close').addEventListener('click', () => scenarioMenu.close());
 document.addEventListener('keydown', event => {
+  if (event.target.closest('dialog.alley-book')) return;
   if (scenarioMenu.open || document.body.dataset.entryState !== 'ready') return;
   if (!['Enter', ' '].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.repeat || presentationBusy || actionBusy) { event.preventDefault(); return; }

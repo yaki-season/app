@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { consumeD6BusinessDayDefinition, loadD6BusinessDayDefinition } from '../../src/application/ports/d6BusinessDayDefinition.js';
 import { createD1BusinessDayBrowserSession } from '../../src/application/businessDay/d1BusinessDayBrowserSession.js';
 import { MemoryStorageAdapter, D1_SETTLEMENT_STEPS, createD1BusinessDayState, advanceD1BusinessDay } from '../../src/campaign-runtime.js';
-import { normalizeLegacyCampaignState } from '../../src/scenario/s0-d3-campaign.js';
+import { hasInProgressBusiness } from '../../src/d1/firstOrderRuntimeStorage.js';
+import { S0D3CampaignBridge, normalizeLegacyCampaignState } from '../../src/scenario/s0-d3-campaign.js';
 
 const record = JSON.parse(readFileSync(new URL('../../content/releases/d6-business-day-domain.v1.json', import.meta.url)));
 const definition = consumeD6BusinessDayDefinition(record);
@@ -94,6 +95,81 @@ describe('D6 겹침 도착·회전·저장', () => {
     expect(completed.campaign.campaign.nodeId).toBe('d6-complete');
     expect(completed.campaign.progression.unlockIds).toEqual(expect.arrayContaining(['day-d6-completed', 'day-d7']));
     expect(await port.finalize()).toMatchObject({ ok: true, duplicate: true });
+  });
+
+  it('후일담 선택을 한 번만 저장하고 7·8회차의 영업 재개와 정산을 각각 분리한다', async () => {
+    const storagePort = new MemoryStorageAdapter();
+    const bridge = new S0D3CampaignBridge({ storagePort });
+    await bridge.loadOrStart();
+    bridge.finishPrologue();
+    for (const dayId of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']) {
+      await bridge.startDay();
+      bridge.enterSettlement();
+      const storyFlagIds = dayId === 'd6' ? ['guest:tsukioka:d6:first:beer'] : [];
+      expect((await bridge.completeDay(dayId, { reward: { balance: 10, storyFlagIds } })).ok).toBe(true);
+    }
+    const original = bridge.getState();
+    const previous = storagePort.snapshot();
+    expect((await bridge.startDay()).error.code).toBe('CAMPAIGN_PREVIEW_READ_ONLY');
+    storagePort.failNext('set');
+    expect((await bridge.continueEvenings()).ok).toBe(false);
+    expect(bridge.getState()).toEqual(original);
+    expect(storagePort.snapshot()).toEqual(previous);
+
+    const oldTab = new S0D3CampaignBridge({ storagePort });
+    await oldTab.loadOrStart();
+    const starts = await Promise.all([bridge.continueEvenings(), bridge.continueEvenings()]);
+    expect(starts.filter(r => r.ok)).toHaveLength(1);
+    expect((await oldTab.continueEvenings()).ok).toBe(false);
+    const resume = businessSnapshot => createD1BusinessDayBrowserSession({ definition, storagePort, businessSnapshot });
+    let lastSnapshot;
+    let total = original.economy.balance;
+    for (const number of [7, 8]) {
+      const session = await resume();
+      expect(session.ok).toBe(true);
+      const { port } = session;
+      port.advance(definition.sessionTargetMs);
+      acceptReady(port);
+      const snapshot = port.runtime.getState();
+      expect(snapshot.runId).toBe(`scenario-s0-d3:d6:service:${number}`);
+      const saved = { getItem: () => JSON.stringify({ stateVersion: 1, business: snapshot }) };
+      expect(hasInProgressBusiness(saved, session.campaign)).toBe(true);
+      if (lastSnapshot) {
+        expect((await resume(lastSnapshot)).ok).toBe(false);
+        const damaged = structuredClone(snapshot);
+        damaged.settlement.completionId = lastSnapshot.settlement.completionId;
+        expect((await resume(damaged)).ok).toBe(false);
+      }
+      const resumed = await resume(snapshot);
+      expect(resumed.port.runtime.getState().orders).toEqual(snapshot.orders);
+      const active = resumed.port;
+      serve(active, 'D6-ORDER-001');
+      active.advance(16000); clean(active); active.advance(3000);
+      command(active, 'lower-charcoal');
+      for (const _ of D1_SETTLEMENT_STEPS) command(active, 'reveal-settlement-step');
+      const settling = active.runtime.getState();
+      storagePort.failNext('set');
+      expect((await active.finalize()).ok).toBe(false);
+      expect(resumed.bridge.getState().economy.balance).toBe(total);
+      const retry = await resume(settling);
+      const result = await retry.port.finalize();
+      expect(result.ok).toBe(true);
+      total += result.settlement.economy.total;
+      expect(await retry.port.finalize()).toMatchObject({ ok: true, duplicate: true });
+      const done = retry.bridge.getState();
+      expect(done.campaign).toMatchObject({ nodeId: 'd6-complete', phase: 'preview', serviceNumber: number });
+      expect(done.campaign.completedDayIds).toEqual(original.campaign.completedDayIds);
+      expect(done.economy.balance).toBe(total);
+      expect(done.economy.settlements).toHaveLength(number);
+      expect(done.economy.settlements.slice(0, 6)).toEqual(original.economy.settlements);
+      expect(done.economy.settlements.at(-1)).toMatchObject({
+        dayId: 'd6', serviceNumber: number, completionId: `${snapshot.runId}:complete`,
+        summary: { visits: [{ key: 'tsukioka' }] },
+      });
+      expect(done.story.flagIds.filter(id => id.startsWith('guest:'))).toEqual(['guest:tsukioka:d6:first:beer']);
+      if (number === 7) expect((await retry.bridge.continueEvenings()).ok).toBe(true);
+      lastSnapshot = snapshot;
+    }
   });
 
   it('D5 종착 저장을 보상 변경 없이 D6 준비로 옮기고 반복 정규화해도 변하지 않는다', async () => {

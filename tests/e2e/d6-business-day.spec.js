@@ -40,6 +40,9 @@ async function fullSeatFixture() {
   for (const customer of Object.values(business.customers)) {
     if (customer.phase === 'thinking') {
       customer.phase = 'order-ready'; customer.phaseRemainingMs = 0;
+    } else if (customer.phase === 'eating') {
+      // 원본은 7초 뒤 배웅 대화가 열려 일시정지 버튼이 숨는다. 만석 화면 검사 중에는 식사 상태를 유지한다.
+      customer.phaseRemainingMs = 60_000;
     }
   }
   return {

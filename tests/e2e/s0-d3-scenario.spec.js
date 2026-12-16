@@ -53,7 +53,7 @@ test('S0: 열쇠→대문 2클릭 뒤 점화 대사를 거쳐 D1로 이어진다
   expect(keyPlacement.width).toBeCloseTo(224 * keyPlacement.scale, 1);
   expect(keyPlacement.height).toBeCloseTo(150 * keyPlacement.scale, 1);
   await expect(page.getByText('개발 중')).toHaveCount(0);
-  await expect(page.getByText('비가 막 그친 골목 끝에 가게가 있었다. 문 앞에 서자 발치의 황동 열쇠가 먼저 눈에 들어왔다. 할아버지가 쓰던 열쇠였다.')).toBeVisible();
+  await expect(page.getByText('비가 그치자 아키는 가게 앞에 짐을 담을 상자를 내려놓았다. 주머니에서 꺼내다 놓친 황동 열쇠가 문턱에 걸렸다.')).toBeVisible();
 
   await page.getByRole('button', { name: '열쇠를 집는다' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-state-id', 'S0-STATE-GATE');
@@ -70,7 +70,7 @@ test('S0: 열쇠→대문 2클릭 뒤 점화 대사를 거쳐 D1로 이어진다
 
   await expect(page.locator('body')).toHaveAttribute('data-scene-id', 'SCN-S0-DECISION');
   await expect(page.locator('body')).toHaveAttribute('data-dialogue-id', 'DLG-S0-001');
-  await expect(page.locator('.dialogue')).toContainText('짐만 정리하고 돌아가려고 했는데');
+  await expect(page.locator('.dialogue')).toContainText('오늘은 카운터 밑에 있는 것만 싸 가자');
   await expect(page.locator('#story-illustration')).toBeVisible();
   await expect(page.locator('#story-illustration')).toHaveAttribute(
     'src',

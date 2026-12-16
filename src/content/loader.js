@@ -4,6 +4,9 @@
 
 import { checkContentRules, approvedOnly } from './rules.js';
 
+// 영업일 정의와 구 캠페인 자료는 서로 독립적으로 읽는다.
+export { businessDayUnlocks, businessDayOrders } from './businessDay.js';
+
 // 배열 파일은 여러 레코드, 단일 파일은 레코드 하나로 취급한다.
 const CONTENT_FILES = {
   processes: ['processes/grill.json'],

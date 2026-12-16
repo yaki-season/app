@@ -1,4 +1,4 @@
-import { CAMPAIGN_PHASE } from '../../domain/campaign/campaign.js';
+import { CAMPAIGN_PHASE, businessRunId } from '../../domain/campaign/campaign.js';
 import { D1BusinessDayRuntime } from './d1BusinessDayRuntime.js';
 import { D1BusinessDayUiPort } from './d1BusinessDayUiPort.js';
 import { S0D3CampaignBridge } from '../../scenario/s0-d3-campaign.js';
@@ -15,6 +15,7 @@ export async function createD1BusinessDayBrowserSession({
   resetDevelopment = false,
   developmentStartDay = null,
   businessSnapshot = null,
+  preparedDock = null,
 } = {}) {
   if (!definition) throw new TypeError('D1 영업일 definition이 필요합니다.');
   const bridge = new S0D3CampaignBridge({
@@ -104,12 +105,13 @@ export async function createD1BusinessDayBrowserSession({
   const runtime = new D1BusinessDayRuntime({
     definition,
     campaignRuntime: bridge.runtime,
+    preparedDock,
   });
-  const port = new D1BusinessDayUiPort({ runtime, definition });
-  const runId = `${campaign.meta.campaignId}:${dayId}`;
+  const port = new D1BusinessDayUiPort({ runtime, definition, storyFlagIds: campaign.story?.flagIds });
+  const runId = businessRunId(campaign);
   // 손상된 영업 저장을 발견했을 때에는 시작 체크포인트도 쓰지 않는다.
   if (businessSnapshot && !runtime.validateSnapshot(businessSnapshot, runId).ok) {
-    return { ok: false, error: { code: 'BUSINESS_SNAPSHOT_INVALID', message: '영업 중 저장을 복구하지 못했습니다. 원본 저장은 유지됩니다.' }, bridge, port: null };
+    return { ok: false, error: { code: 'BUSINESS_SNAPSHOT_INVALID', message: '영업을 이어서 시작할 수 없습니다. 원래 저장 파일은 그대로입니다.' }, bridge, port: null };
   }
   const started = await port.start({
     runId,
@@ -127,7 +129,7 @@ export async function createD1BusinessDayBrowserSession({
   if (businessSnapshot) {
     const restored = runtime.restore(businessSnapshot);
     if (!restored.ok) {
-      return { ok: false, error: { code: 'BUSINESS_SNAPSHOT_INVALID', message: '영업 중 저장을 복구하지 못했습니다. 원본 저장은 유지됩니다.' }, bridge, port: null };
+      return { ok: false, error: { code: 'BUSINESS_SNAPSHOT_INVALID', message: '영업을 이어서 시작할 수 없습니다. 원래 저장 파일은 그대로입니다.' }, bridge, port: null };
     }
   }
   return {

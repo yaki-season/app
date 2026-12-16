@@ -1,12 +1,15 @@
 import {
+  CAMPAIGN_PHASE,
   beginBusinessDay,
   claimCampaignGrillSlots,
   completeBusinessDay,
   completePrologue,
+  continueEvenings,
   createCampaignState,
   enterSettlement,
   getCampaignGrillSlotUpgradeState,
 } from '../../domain/campaign/campaign.js';
+import { validateOpening } from '../../domain/businessDay/evening.js';
 import { CHECKPOINT_TYPE } from '../persistence/saveEnvelope.js';
 import { canonicalStringify } from '../../core/canonicalJson.js';
 
@@ -75,17 +78,48 @@ export class CampaignRuntime {
     return { ok: true, value: this.getState() };
   }
 
-  async startDay() {
+  // 후일담에서 명시적으로 다음 저녁을 택할 때만 읽기 전용 완료 상태를 벗어난다.
+  async continueEvenings() {
+    this.ensureState();
+    if (this.preOpenWritePending) return { ok: false, error: { message: '진행을 저장하는 중입니다.' } };
+    const next = continueEvenings(this.state, this.definition);
+    if (!next) return { ok: false, error: { message: '여섯째 날을 마친 뒤에 다음 영업을 준비할 수 있습니다.' } };
+    this.preOpenWritePending = true;
+    try {
+      const saved = await this.saveRepository.saveCheckpoint({
+        checkpointType: CHECKPOINT_TYPE.DAY_START,
+        state: next,
+        completedDayId: 'd6',
+        expectedPayload: this.state,
+      });
+      if (!saved.ok) {
+        this.lastError = saved.error;
+        return saved;
+      }
+      this.state = next;
+      this.loadedCheckpoint = saved.value;
+      this.lastError = null;
+      return { ok: true, applied: true, value: this.getState(), save: saved.value };
+    } finally {
+      this.preOpenWritePending = false;
+    }
+  }
+
+  async startDay(openingPlan = null) {
     this.ensureState();
     if (this.preOpenWritePending) return { ok: false, error: { message: '진행을 저장하는 중입니다.' } };
     const readOnly = this.readOnlyPreviewError('begin-day');
     if (readOnly) return readOnly;
+    if (openingPlan && (!validateOpening(openingPlan, this.state) || this.state.openingPlan)) {
+      return { ok: false, error: { message: '이미 문을 열었거나 손질할 수량이 맞지 않습니다.' } };
+    }
+    const candidate = openingPlan ? { ...this.state, openingPlan: structuredClone(openingPlan) } : this.state;
     // 같은 검증된 day-start를 불러온 직후에는 저장을 회전시키지 않는다.
     // 새 캠페인·다음 날·마켓 변경 상태는 이 비교를 통과하지 못해 정상 저장한다.
     const loaded = this.loadedCheckpoint;
     this.loadedCheckpoint = null;
     if (loaded?.envelope.checkpointType === CHECKPOINT_TYPE.DAY_START
-      && canonicalStringify(loaded.envelope.payload) === canonicalStringify(this.state)) {
+      && canonicalStringify(loaded.envelope.payload) === canonicalStringify(candidate)) {
       this.state = beginBusinessDay(this.state);
       this.lastError = null;
       return { ok: true, value: this.getState(), save: loaded };
@@ -95,14 +129,15 @@ export class CampaignRuntime {
     let saved;
     try { saved = await this.saveRepository.saveCheckpoint({
       checkpointType: CHECKPOINT_TYPE.DAY_START,
-      state: this.state,
+      state: candidate,
+      expectedPayload: this.state.campaign.serviceNumber ? this.state : null,
       completedDayId: this.state.campaign.completedDayIds.at(-1) ?? null,
     }); } finally { this.preOpenWritePending = false; }
     if (!saved.ok) {
       this.lastError = saved.error;
       return saved;
     }
-    this.state = beginBusinessDay(this.state);
+    this.state = beginBusinessDay(candidate);
     this.lastError = null;
     return { ok: true, value: this.getState(), save: saved.value };
   }
@@ -134,6 +169,7 @@ export class CampaignRuntime {
     try { saved = await this.saveRepository.saveCheckpoint({
       checkpointType: CHECKPOINT_TYPE.DAY_START,
       state: candidate.state,
+      expectedPayload: this.state.campaign.serviceNumber ? this.state : null,
       completedDayId: candidate.state.campaign.completedDayIds.at(-1) ?? null,
     }); } finally { this.preOpenWritePending = false; }
     if (!saved.ok) {
@@ -184,6 +220,10 @@ export class CampaignRuntime {
       checkpointType: CHECKPOINT_TYPE.DAY_COMPLETE,
       state: candidate.state,
       completedDayId: dayId,
+      expectedPayload: this.state.campaign.serviceNumber ? {
+        ...this.state,
+        campaign: { ...this.state.campaign, phase: CAMPAIGN_PHASE.PRE_OPEN },
+      } : null,
     });
     if (!saved.ok) {
       this.lastError = saved.error;

@@ -85,7 +85,7 @@ test('저장 실패는 설비를 설치하지 않으며 같은 버튼으로 재�
     window.restoreMarketStorage = () => { Storage.prototype.setItem = original; };
   });
   await page.getByTestId('market-claim-3').click();
-  await expect(page.getByTestId('market-status')).toContainText('저장하지 못했습니다');
+  await expect(page.getByTestId('market-status')).toContainText('저장하지 못해 그릴을 늘리지 못했어요');
   await expect(page.getByTestId('market-stats')).toContainText('2칸');
   await page.evaluate(() => window.restoreMarketStorage());
   await page.getByTestId('market-claim-3').click();
@@ -97,13 +97,13 @@ test('D5 이어하기도 마켓을 거쳐 영업을 시작한다', async ({ page
   await page.goto('/public-shell.html');
   await page.getByRole('button', { name: '이어하기', exact: true }).click();
   await expect(page.getByTestId('reputation-market')).toBeVisible();
-  await expect(page.getByTestId('market-start-business')).toContainText('D5');
+  await expect(page.getByTestId('market-start-business')).toContainText('다섯째');
 });
 
 test('손상된 상품 응답은 현재 설비 영업과 상품 재시도를 모두 제공한다', async ({ page }) => {
   await page.route('**/content/progression/grill-slots.json', route => route.fulfill({ json: { tiers: 'damaged' } }));
   await installD4Save(page); await skipD4PreOpenStory(page);
-  await expect(page.getByTestId('market-status')).toContainText('상품 정보를 불러오지 못했습니다');
+  await expect(page.getByTestId('market-status')).toContainText('그릴 정보를 불러오지 못했어요');
   await expect(page.getByTestId('market-start-business')).toBeEnabled();
   await page.unroute('**/content/progression/grill-slots.json');
   await page.getByRole('button', { name: '상품 다시 불러오기' }).click();
@@ -140,9 +140,11 @@ test('6칸 해금 후 여섯 꼬치를 실제 조립·배치·뒤집기·회수�
   }
   await page.screenshot({ path: test.info().outputPath('market-six-installed.png') });
   await page.getByTestId('market-start-business').click();
+  // 개점 팻말은 준비 화면에서 뜬다. D4 영업 문서로 넘어간 뒤 조리 상태를 읽는다.
+  await expect(page).toHaveURL(/\/src\/d1-game\.html\?day=d4$/);
+  await expect(page.locator('body')).toHaveAttribute('data-grill-slot-count', '6');
   const D = name => page.evaluate(name => window.__d1GameDebug?.[name]?.(), name);
   await expect.poll(() => D('businessReady')).toBe(true);
-  await expect(page.locator('body')).toHaveAttribute('data-grill-slot-count', '6');
   async function nav(station) {
     await page.getByTestId(`quicknav-SCR-SVC-${station}`).click();
     await expect.poll(() => D('isTransitioning')).toBe(false);

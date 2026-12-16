@@ -15,7 +15,7 @@ export function createImagePreloader({ createImage = () => new Image(), timeoutM
         img.onload = null; img.onerror = null;
         if (error) reject(error); else { decoded.set(url, img); resolve(img); }
       };
-      const timer = setTimeout(() => finish(new Error('장면 준비가 지연되고 있습니다.')), timeoutMs);
+      const timer = setTimeout(() => finish(new Error('장면을 불러오는 데 시간이 걸립니다.')), timeoutMs);
       img.onload = async () => {
         try { await img.decode?.(); if (!img.naturalWidth) throw new Error(); finish(); }
         catch { finish(new Error('이미지를 표시할 수 없습니다.')); }
@@ -36,7 +36,7 @@ export function waitForPresentation(ready, { timeoutMs = 15000, intervalMs = 25 
     function check() {
       try {
         if (ready()) { resolve(); return; }
-        if (Date.now() - started >= timeoutMs) throw new Error('화면 준비가 지연되고 있습니다. 다시 시도해 주세요.');
+        if (Date.now() - started >= timeoutMs) throw new Error('화면을 불러오는 데 시간이 걸립니다. 다시 시도해 주세요.');
         setTimeout(check, intervalMs);
       } catch (error) { reject(error); }
     }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { RAW_SKEWER_IMAGES } from '../config/skewerCatalog.js';
 import { loadSkewerSpriteRuntime } from './d2MomoSpriteRuntime.js';
 
 export const D5_KAWA_RUNTIME_URLS = Object.freeze({
-  raw: '/assets/campaign/d5/spr-kawa-grill-raw-r1-b1.png',
+  raw: RAW_SKEWER_IMAGES.kawa,
   cooking: '/assets/campaign/d5/spr-kawa-grill-cooking-r1-b1.png',
   proper: '/assets/campaign/d5/spr-kawa-grill-proper-r1-b1.png',
   overcooked: '/assets/campaign/d5/spr-kawa-grill-overcooked-r1-b1.png',

@@ -1,5 +1,6 @@
 {
   "id": "d3",
+  "totals": { "customers": 8, "orders": 7, "items": 16 },
   "nextNodeId": "d4",
   "sessionTargetMs": 420000,
   "arrivalPolicy": { "maxAllSeatsEmptyWaitSec": 13, "autoCloseAfterFinalCustomer": true },

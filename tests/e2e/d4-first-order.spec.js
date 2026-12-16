@@ -57,7 +57,9 @@ test('D4 첫 주문은 실제 사라다 홀드와 하이볼 병 홀드로 완료
   await expect(page.locator('#highballVisual')).toHaveClass(/has-ice/);
   await expect(page.locator('#highballIceVisual')).toHaveCSS('opacity', '1');
   await hold(page, page.getByTestId('highball-whiskey'), 1_000);
+  await expect(page.locator('#highballHint')).toContainText('탄산수');
   await hold(page, page.getByTestId('highball-soda'), 3_000);
+  await expect(page.locator('#highballHint')).toContainText('예상 완벽');
   await page.getByTestId('highball-lemon').click();
   await expect(page.locator('.dock-card[data-menu-id="highball"]')).toHaveCount(0);
   await page.getByTestId('highball-pickup').click();
@@ -67,6 +69,7 @@ test('D4 첫 주문은 실제 사라다 홀드와 하이볼 병 홀드로 완료
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-CUSTOMERS');
   await saladCard.click();
   await page.getByTestId(`serve-target-${first.seatId}`).click();
+  await expect(page.locator('.order-recovery')).toContainText('대기 +');
   await expect(page.getByTestId('serve-quantity')).toBeHidden();
   await expect.poll(() => page.evaluate((seatId) => {
     const salad = window.__d1GameDebug.renderer.seatSaladMesh[seatId];
@@ -104,6 +107,8 @@ test('하이볼 작업대는 자리가 고정된 채 들어오고 액체 혼합�
   // 전환 중에는 작업대를 감췄다가 제자리에 나타난다. 예전에는 도착 카메라로 투영한 위치·배율을
   // 얹어 날아 들어왔는데, 매번 자리가 바뀌는 것처럼 보였다.
   const entering = await page.evaluate(async () => {
+    // 첫 손님 그림을 그리는 프레임이 160ms를 넘길 수 있다. 그 프레임을 마친 뒤 전환을 시작한다.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     window.__d1GameDebug.requestScreen('SCR-SVC-DRINK');
     await new Promise((resolve) => requestAnimationFrame(resolve));
     const panel = document.getElementById('highballPanel');

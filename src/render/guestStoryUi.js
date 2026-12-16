@@ -1,18 +1,23 @@
+import { relationshipButton } from './relationshipBook.js';
 import { buildGuestScene, guestJournalEntries } from '../scenario/guestStories.js';
-import { storyGuestForCustomer } from '../domain/businessDay/storyGuests.js';
-import { guestSceneId, guestSceneIdentity, normalizeGuestStoryProgress } from '../domain/businessDay/guestMemory.js';
+import { dayOrdinalDay } from '../content/dayOrdinal.js';
+import { portraitBadge } from './guestPortraits.js';
+import { STORY_GUESTS, storyGuestForCustomer } from '../domain/businessDay/storyGuests.js';
+import { guestSceneId, guestSceneIdentity, guestVisit, normalizeGuestStoryProgress } from '../domain/businessDay/guestMemory.js';
+import { GUEST_TASTES, matchedTaste, orderTaste, tasteHistory } from '../domain/businessDay/guestTaste.js';
 
 // 진행 상태는 영업 snapshot이 소유한다. DOM에는 원고와 현재 줄만 투영한다.
-export function createGuestStoryUi({ dayId, getBusiness, getFlags, saveProgress, pause, onDialogue, canPresent = () => true }) {
+export function createGuestStoryUi({ dayId, expectedGuest, getBusiness, getCampaign, saveProgress, pause, onDialogue, canPresent = () => true }) {
   const el = id => document.getElementById(id);
   const panel = el('departureCutscene');
   const journal = el('guestJournal');
   let scene = null;
   let previousFocus = null;
+  const getFlags = () => getCampaign()?.story?.flagIds ?? [];
   const progress = () => normalizeGuestStoryProgress(getBusiness()?.guestStory, dayId);
   const sceneFor = sceneId => {
     const identity = guestSceneIdentity(sceneId);
-    return identity ? buildGuestScene({ ...identity, business: getBusiness(), flagIds: getFlags() }) : null;
+    return identity ? buildGuestScene({ ...identity, business: getBusiness(), flagIds: getFlags(), campaign: getCampaign() }) : null;
   };
 
   function paint() {
@@ -21,7 +26,23 @@ export function createGuestStoryUi({ dayId, getBusiness, getFlags, saveProgress,
     const line = scene.lines[index];
     panel.dataset.sceneId = scene.sceneId;
     panel.dataset.beat = scene.beat;
-    el('guestSceneTitle').textContent = `${dayId.toUpperCase()} · ${scene.title}`;
+    const guest = STORY_GUESTS[scene.key];
+    const bond = guest.origin === 'father' ? '아버지의 단골' : '아키와 맺은 인연';
+    const welcome = scene.key === expectedGuest && scene.beat === 'arrival' ? '기다리던 손님' : bond;
+    const visit = guestVisit(getBusiness(), scene.key);
+    const taste = scene.beat === 'arrival' && index === scene.lines.length - 1
+      ? orderTaste(scene.key, visit) : null;
+    const match = scene.beat === 'departure' && !index && matchedTaste(scene.key, visit);
+    const memo = taste ? '취향 · ' + taste.hint : match ? '취향에 맞게 대접했어요' : '';
+    el('guestSceneTitle').textContent = [welcome, scene.title, memo].filter(Boolean).join(' · ');
+    const dialogue = panel.querySelector('.departure-cutscene__dialogue');
+    if (dialogue.dataset.guestKey !== scene.key) {
+      dialogue.querySelector('.guest-portrait')?.remove();
+      const portrait = portraitBadge(scene.key);
+      if (portrait) dialogue.append(portrait);
+      dialogue.dataset.guestKey = scene.key;
+    }
+    dialogue.classList.toggle('aki-speaking', line.speakerName === '아사노 아키');
     el('departureCutsceneSpeaker').textContent = line.speakerName;
     el('departureCutsceneLine').textContent = line.text;
     el('guestSceneProgress').textContent = `${index + 1} / ${scene.lines.length} · 이야기 중에는 영업이 멈춥니다`;
@@ -109,25 +130,65 @@ export function createGuestStoryUi({ dayId, getBusiness, getFlags, saveProgress,
   el('guestJournalToggle').addEventListener('click', () => {
     if (scene) return;
     const container = el('guestJournalEntries');
-    container.replaceChildren();
-    const entries = guestJournalEntries({ flagIds: getFlags(), business: getBusiness() });
+    const campaign = getCampaign();
+    const business = getBusiness();
+    const stories = relationshipButton(campaign, business);
+    container.replaceChildren(...(stories ? [stories] : []));
+    const entries = guestJournalEntries({ flagIds: getFlags(), business, campaign });
     if (!entries.length) {
       const empty = document.createElement('p');
-      empty.textContent = '아직 기록한 손님 이야기가 없습니다.';
+      empty.textContent = '아직 수첩에 적어 둔 이야기가 없어요.';
       container.appendChild(empty);
     }
+    const introduced = new Set();
+    const tastes = tasteHistory(campaign);
     for (const entry of entries) {
       const article = document.createElement('article');
       article.dataset.dayId = entry.dayId;
       article.dataset.guestKey = entry.key;
       const title = document.createElement('h3');
-      title.textContent = `${entry.name} · ${entry.dayId.toUpperCase()} · ${entry.title}`;
+      title.textContent = [entry.name, dayOrdinalDay(entry.dayId), entry.title].join(' · ');
+      const guest = STORY_GUESTS[entry.key];
+      if (guest && !introduced.has(entry.key)) {
+        introduced.add(entry.key);
+        const profile = document.createElement('section');
+        profile.className = 'guest-profile';
+        const badge = portraitBadge(entry.key);
+        if (badge) profile.append(badge);
+        const bond = guest.origin === 'father' ? '아버지의 단골' : '아키와 맺은 인연';
+        for (const [tag, text] of [['b', guest.name + ' · ' + guest.role], ['small', bond],
+          ['p', guest.profile], ['p', guest.habit], ['small', '좋아하는 것 · ' + guest.favorite]]) {
+          const line = document.createElement(tag);
+          line.textContent = text;
+          profile.append(line);
+        }
+        const visit = guestVisit(business, entry.key);
+        const past = tastes.get(entry.key);
+        const today = orderTaste(entry.key, visit);
+        // 주문 전에는 오늘의 음식과 관련된 단서를 만들지 않는다.
+        if (today || past || !visit.customer) {
+          const line = document.createElement('p');
+          line.className = 'guest-taste';
+          const mark = document.createElement('b');
+          mark.textContent = matchedTaste(entry.key, visit) ? '오늘 취향 적중'
+            : today ? '오늘의 취향' : '단골 취향';
+          line.append(mark, GUEST_TASTES[entry.key].hint);
+          if (past) {
+            const log = document.createElement('small');
+            log.textContent = '지난 영업에서 ' + past.count + '번 맞춤 · 최근 ' + dayOrdinalDay(past.last);
+            line.append(log);
+          }
+          profile.append(line);
+        }
+        container.append(profile);
+      }
       const note = document.createElement('p'); note.textContent = entry.note;
       const served = document.createElement('p'); served.className = 'guest-journal__served';
       served.textContent = `내어 드린 것 · ${entry.served}`;
       article.append(title, note, served); container.appendChild(article);
     }
     journal.hidden = false;
+    journal.querySelector('.guest-journal__page').scrollTop = 0;
     el('guestJournalToggle').setAttribute('aria-expanded', 'true');
     pause('guest-journal', true);
     el('guestJournalClose').focus();

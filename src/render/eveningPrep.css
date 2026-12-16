@@ -1,0 +1,90 @@
+body[data-screen-id="SCR-DAY-BRIEFING"] .scenario-app {
+  padding: clamp(12px, 2.3vh, 32px) 5vw;
+  background: linear-gradient(90deg,#160d06c9,#130c08bf),url('/assets/core/s0/story/d1-preopen-aki-full-scene-r1-b1.png') center/cover;
+  grid-template-rows: auto 1fr auto;
+  gap: 12px;
+}
+body[data-screen-id="SCR-DAY-BRIEFING"] .content-panel { padding:0; gap:16px; }
+body[data-screen-id="SCR-DAY-BRIEFING"] .scenario-header { padding-bottom: 10px; }
+.evening-prep { display:grid; grid-template-columns: 1fr 1fr; gap:clamp(14px,3vw,44px); align-items:center; word-break:keep-all; }
+.evening-prep h2 { margin: 0; font: bold clamp(20px,1.7vw,29px)/1.3 "AppleMyungjo",serif; }
+.evening-prep p { margin:0; line-height:1.55; }
+.prep-book,.prep-counter { padding:clamp(15px,2.3vh,30px) clamp(16px,2vw,34px);border-radius:4px; }
+.prep-book { background:linear-gradient(110deg,#eed4a1,#fff1d1 76%,#e6c894);color:#4b2a19; box-shadow:0 4px #b08854, 0 8px #4a2d18,0 16px 32px #0e070570; }
+.prep-book .prep-first { margin-top:15px; font-size:clamp(16px,1.3vw,21px); line-height:1.9 }
+.prep-book .prep-instruction,.prep-book .prep-detail { font-size:14px;margin-top:6px; }
+.prep-book .prep-detail { min-height:3em; padding-top:4px; border-top:1px solid #80563166; }
+.prep-taste { display:block; color:var(--ink,#853d1b); line-height:1.5; margin-top:3px; }
+.prep-people { max-height:clamp(122px,22vh,230px);overflow:auto;scrollbar-color:#945432 #e6cea9 }
+.prep-person { width:100%; display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;text-align:left; background:transparent; border:0; border-top:1px solid #86593144; border-radius:0; padding:7px 5px; }
+.prep-person::before { content:'';width:14px;height:14px;border:1px solid #ae7c46;border-radius:50%;grid-row:span 2; }
+.prep-person[aria-pressed="true"]::before { background:#943820;box-shadow:inset 0 0 0 3px #fceabb }
+.prep-person:is(:hover,[aria-pressed="true"]) { color:#7d2515;background:#cb85312b }
+.prep-person:focus-visible { outline:2px solid #70411f;outline-offset:-2px }
+.prep-name { font-weight:bold } .prep-name small { font-size:12px;color:#784824;margin-left:12px;font-weight:500 }
+.prep-memory { font-size:14px;color:#62432c; }
+.prep-counter { background:linear-gradient(130deg,#392416fa,#1b110bef);border:1px solid #ad8251;box-shadow:inset 0 0 0 4px #261608, inset 0 0 0 5px #a47b474d,0 12px 30px #1009079e; }
+.prep-top,.prep-line {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prep-time {font:600 clamp(22px,2vw,30px) Georgia,serif;color:#eabc70}
+.prep-counter .prep-line,.prep-counter .prep-foot {color:#dac4a6;font-size:14px;margin-top:8px}
+.prep-bar {display:flex;gap:6px;margin:7px 0}
+.prep-bar i {background:#100902;height:6px;flex:1;box-shadow:inset 0 0 0 1px #795836}
+.prep-bar .filled {background:#f1bc6d}
+.prep-dish {display:grid;grid-template-columns:clamp(70px,7vw,114px) 1fr auto 22px auto;gap:10px;align-items:center;padding:clamp(4px,1vh,14px) 0;border-bottom:1px solid #76563777}
+.prep-sample {position:relative}
+.prep-sample img {position:absolute;top:50%;left:50%;height:clamp(70px,7vw,112px);transform:translate(-50%,-50%) rotate(84deg)}
+.prep-dish small {display:block;color:#d6bc9b}
+.prep-dish button {font-size:20px;min-width:42px;padding:4px;border-radius:4px}
+.prep-dish button:disabled {opacity:.36;cursor:default}
+.prep-quantity {text-align:center}
+.prep-hour {align-self:center;font-size:14px;color:#e9ca9e;margin-right:auto}
+body[data-screen-id="SCR-DAY-BRIEFING"] .reputation-market {display:grid;grid-template-columns:175px 1fr;gap:6px 14px;width:100%;max-width:none;background:#1a110ceb;border-block:1px solid #92643e80;padding:12px 16px}
+.reputation-market .market-header,.market-header .market-stats {margin:0;align-self:center}
+.reputation-market .market-header h2,.reputation-market .market-header p:not(.market-stats,.day-prep-kicker),.reputation-market .market-grate,.reputation-market .market-card p:not(.market-condition){display:none}
+.reputation-market .market-stats {padding:4px 0;border:none;font-size:13px;background:none}
+.reputation-market .market-grid {gap:9px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.reputation-market .market-card {display:grid;grid-template-columns:1fr;padding:8px 10px;gap:4px}
+.reputation-market .market-card h3,.reputation-market .market-condition,.reputation-market .market-claim {grid-column:auto;grid-row:auto;margin:0;min-height:0}
+.reputation-market .market-card h3 {font-size:14px}
+.reputation-market .market-condition {font-size:12px}
+.reputation-market .market-claim {font-size:13px;border-radius:3px;padding:5px;min-height:30px}
+.reputation-market .market-status {grid-column:1/-1;min-height:0;margin:1px 0 0}
+.opening-sign[open] {display:grid;place-items:center;max-width:none;max-height:none;width:100vw;height:100dvh;border:none;background:linear-gradient(#120b0530,#120b0540),var(--shop) center/cover;color:#ffe9bb}
+.opening-sign div {padding:3vh 5vw;background:linear-gradient(120deg,#634024,#331d10);border:5px solid #34210e;box-shadow:inset 0 0 0 1px #c48d51,0 12px 35px #100702;text-align:center}
+.opening-sign strong {font:bold clamp(28px,4vw,68px) 'AppleMyungjo',serif;letter-spacing:.13em}
+.opening-sign span {display:block;font:22px Georgia,serif;letter-spacing:.15em;margin-top:12px}
+@media(max-width:1030px){body[data-screen-id="SCR-DAY-BRIEFING"] .reputation-market{grid-template-columns:1fr}.reputation-market .market-header{display:flex;align-items:center;gap:12px}.reputation-market .day-prep-kicker{margin:0}}
+@media(max-width:780px){.evening-prep{grid-template-columns:1fr}.reputation-market .market-grid{grid-template-columns:1fr 1fr}.prep-dish{gap:6px}.prep-hour{width:100%;text-align:center}.actions:has(.prep-hour) .primary {width:100%}}
+
+.prep-person:has(.guest-portrait){ grid-template-columns:auto auto 1fr; }
+.prep-person .guest-portrait {grid-row:span 2;width:52px;aspect-ratio:1;background-repeat:no-repeat;}
+
+/* 골목의 기색은 종이 수첩의 첫 줄에, 방문 약속은 기다릴 손님과 별도로 쓴다. */
+body[data-screen-id="SCR-DAY-BRIEFING"] .content-panel:has(.prep-season) { align-content:safe center; }
+.prep-book[data-season] { --ink:#973e53; }
+.prep-book[data-season="summer"] { --ink:#296452; }
+.prep-book[data-season="autumn"] { --ink:#9a3f1e; }
+.prep-book[data-season="winter"] { --ink:#345372; }
+.prep-book[data-season] h2 { display:flex; flex-wrap:wrap; gap:5px; align-items:center; justify-content:space-between; }
+.prep-season { font:650 14px/1.5 system-ui,sans-serif; color:var(--ink); padding:1px 9px; border:1px solid; border-radius:3px; }
+.prep-book .prep-air { font:clamp(15px,1.12vw,18px)/1.55 'AppleMyungjo',serif; margin-top:7px; color:var(--ink); }
+.prep-book .prep-visitor {
+  display:flex; flex-wrap:wrap; gap:0 12px; margin-top:6px; padding:4px 10px;
+  background:#8c441317; border-left:3px solid var(--ink); font-size:15px;
+}
+.prep-visitor b,.prep-recent b { color:var(--ink); }
+.prep-recent { display:flex; align-items:center; gap:12px; justify-content:space-between; font-size:14px; }
+.prep-recent b { display:block; }
+.prep-book .alley-open { flex:none; color:#fef0d1; background:#5c3522; padding:6px 11px; border:0; }
+.prep-book .alley-open:focus-visible { outline:2px solid #602d15; }
+@media (max-height:800px) and (min-width:781px) {
+  .prep-book[data-season] .prep-people { max-height:132px; }
+  .prep-book[data-season] .prep-person { padding-block:6px; }
+}
+
+.prep-counter.with-special .prep-dish { grid-template-columns:clamp(70px,7vw,114px) minmax(0,1fr) auto 22px auto; padding-block:clamp(3px,.5vh,9px) }
+.prep-counter .special-dish {background:linear-gradient(90deg,#99522f35,transparent)}
+.special-dish.is-pixel .prep-sample img {image-rendering:pixelated}
+.special-dish:not(.is-pixel) .prep-sample img {width:100%;height:auto;transform:translate(-50%,-50%) rotate(-8deg)}
+.special-choice {width:100%; color:#ffe4ae; background:#41281a; border:1px solid #a77b50; padding:4px; border-radius:5px; font:bold 15px/1.2 system-ui,sans-serif}
+.special-dish small {margin-top:3px;color:#f6c97a}

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createBusinessDayDefinition, createD1BusinessDayState, dispatchD1Command, advanceD1BusinessDay } from '../../src/domain/businessDay/d1BusinessDay.js';
 import { buildGuestMemoryFlags, normalizeGuestStoryProgress, guestSceneId } from '../../src/domain/businessDay/guestMemory.js';
-import { buildGuestScene, guestJournalEntries } from '../../src/scenario/guestStories.js';
+import { tsukiokaRequest } from '../../src/domain/businessDay/tsukiokaRequest.js';
+import { buildGuestScene, guestJournalEntries, tsukiokaReflection } from '../../src/scenario/guestStories.js';
 
 function state(dayId = 'd1', first = 'beer', quality = 'Perfect') {
   return { dayId, customers: { REGULAR_TSUKIOKA: { id: 'REGULAR_TSUKIOKA', orderId: 'order', seatId: 'seat-05' } },
@@ -12,6 +13,76 @@ function state(dayId = 'd1', first = 'beer', quality = 'Perfect') {
     guestStory: { completedIds: [guestSceneId(dayId, 'departure')], active: null } };
 }
 const text = scene => scene.lines.map(line => line.text).join(' ');
+
+describe('둘째 날 츠키오카의 부탁과 배웅', () => {
+  const record = JSON.parse(readFileSync(new URL('../../content/releases/d2-business-day-domain.v1.json', import.meta.url), 'utf8'));
+  const definition = createBusinessDayDefinition(record, { expectedId: 'd2' });
+  const before = advanceD1BusinessDay(createD1BusinessDayState({ definition, runId: 'return', seed: 3 }), definition, 6000);
+  const accepted = dispatchD1Command(before, definition, {
+    type: 'accept-order', eventId: 'accept', orderId: before.customers.REGULAR_TSUKIOKA.orderId,
+  }).state;
+  const serve = (business, menuId, quality = 'Perfect') => dispatchD1Command(business, definition, {
+    type: 'serve-item', eventId: menuId, customerId: 'REGULAR_TSUKIOKA', menuId, quality,
+  }).state;
+  const flags = memory => ['guest:tsukioka:d1:visited', `guest:tsukioka:d1:visit:${memory}`];
+  const scene = (business, beat, flagIds) => buildGuestScene({ dayId: 'd2', beat, flagIds, business });
+
+  it.each([
+    ['complete-beer', /어제처럼 맥주부터/],
+    ['complete-negima', /네기마부터.*모모부터/],
+    ['beer-only', /맥주만.*모모부터/],
+    ['negima-only', /네기마만.*맥주부터/],
+    ['short-negima', /한 꼬치 덜.*모모부터/],
+    ['empty', /자리만.*되는 대로/],
+    ['fail-beer', /맥주.*다시/],
+    ['fail-negima', /네기마.*모모를 좀 살펴/],
+  ])('%s 기억은 접수 뒤에만 말하고 오늘 수량을 바꾸지 않는다', (memory, greeting) => {
+    const flagIds = flags(memory);
+    expect(scene(before, 'arrival', flagIds)).toBeNull();
+    const arrival = scene(accepted, 'arrival', flagIds);
+    expect(arrival.lines).toHaveLength(4);
+    expect(arrival.lines[0].text).toMatch(greeting);
+    if (memory.startsWith('fail-')) expect(arrival.lines[0].text).not.toMatch(/먼저|부터/);
+    const momoFirst = ['complete-negima', 'beer-only', 'short-negima'].includes(memory);
+    expect(arrival.lines.at(-1).text).toBe(momoFirst
+      ? '모모 1개, 생맥주 1잔 부탁하네.' : '생맥주 1잔, 모모 1개 부탁하네.');
+  });
+
+  it('첫 품목만 있는 구형 저장으로는 순서 부탁을 만들지 않는다', () => {
+    const flagIds = ['guest:tsukioka:d1:visited', 'guest:tsukioka:d1:first:beer'];
+    expect(text(scene(accepted, 'arrival', flagIds))).not.toMatch(/지난번|어제|어젠|부터/);
+    expect(tsukiokaReflection(tsukiokaRequest(accepted, flagIds))).toBe('');
+  });
+
+  it.each([
+    ['beer-only', /모모부터 내줬군/, /부탁하신 대로 모모부터/],
+    ['complete-beer', /다음엔 맥주부터/, /맥주부터 달라셨는데 모모부터/],
+    ['fail-beer', /맥주를 다시/, /다시 부탁하신 생맥주/],
+    ['fail-negima', /꼬치에 신경/, /어제 네기마.*오늘은 모모/],
+    ['empty', /저녁까지 먹고/, /두 가지를 다/],
+  ])('%s 부탁과 오늘의 익힘, 시간표 이야기를 따로 살린다', (memory, reply, note) => {
+    const flagIds = flags(memory);
+    const business = serve(serve(accepted, 'momo', 'OK'), 'beer');
+    const departure = scene(business, 'departure', flagIds);
+    expect(departure.lines).toHaveLength(4);
+    expect(departure.lines[0].text).toContain('살펴 구우면');
+    expect(departure.lines[1].text).toMatch(reply);
+    expect(departure.lines.at(-1).text).toContain('시간표');
+    expect(tsukiokaReflection(tsukiokaRequest(business, flagIds))).toMatch(note);
+  });
+
+  it('첫 잔 실패와 잔을 받은 뒤 시간 초과를 구분하고 어느 쪽도 성공으로 회상하지 않는다', () => {
+    const flagIds = flags('complete-beer');
+    const failed = serve(accepted, 'beer', 'Fail');
+    const late = advanceD1BusinessDay(serve(accepted, 'beer'), definition, 91000);
+    expect(scene(failed, 'departure', flagIds).lines).toHaveLength(3);
+    expect(text(scene(failed, 'departure', flagIds))).toContain('맥주는 마시기 어렵');
+    expect(text(scene(late, 'departure', flagIds))).toContain('기다리게');
+    expect(tsukiokaReflection(tsukiokaRequest(failed, flagIds))).toContain('식사를 마치지 못');
+    expect(tsukiokaReflection(tsukiokaRequest(failed, flagIds))).not.toMatch(/맥주|모모/);
+    expect(tsukiokaReflection(tsukiokaRequest(late, flagIds))).toMatch(/맥주부터.*떠나셨다/);
+  });
+});
 
 describe('손님 서사의 실제 경험과 기억', () => {
   it.each(['beer', 'negima', 'highball', 'cabbage-salad'])('첫 %s 제공이 다음 방문 인사에 반영된다', first => {

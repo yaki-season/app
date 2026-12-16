@@ -1,5 +1,6 @@
 import {
   CAMPAIGN_PHASE,
+  businessRunId,
   CampaignRuntime,
   CampaignSaveRepository,
   DEFAULT_CLAIMED_GRILL_SLOTS,
@@ -197,8 +198,12 @@ export class S0D3CampaignBridge {
     return this.runtime.finishPrologue();
   }
 
-  startDay() {
-    return this.runtime.startDay();
+  continueEvenings() {
+    return this.runtime.continueEvenings();
+  }
+
+  startDay(plan) {
+    return this.runtime.startDay(plan);
   }
 
   getGrillSlotUpgradeState(config = {}) {
@@ -218,10 +223,11 @@ export class S0D3CampaignBridge {
     reward = {},
   } = {}) {
     const normalizedDayId = dayId.toLowerCase();
+    const state = this.getState();
     return this.runtime.completeDay({
       dayId: normalizedDayId,
       completionId: completionId
-        ?? `${this.getState().meta.campaignId}:${normalizedDayId}`,
+        ?? (state.campaign.serviceNumber ? `${businessRunId(state)}:complete` : `${state.meta.campaignId}:${normalizedDayId}`),
       // 정식 보상은 Developer 1 영업 결과가 전달한다. 독립 UI 검증의 기본값은 무보상이다.
       reward,
     });

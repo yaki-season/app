@@ -1,9 +1,4 @@
-// 좌석에 무엇이 놓여 있는지 판정한다.
-//
-// 동행 손님은 주문 하나를 함께 받는다(D2의 직장인 2인 = D2-ORDER-002 한 건, 4항목). 좌석마다 같은
-// 주문을 보기 때문에 "이 주문에 하나라도 나갔나"로 판정하면, 한 개만 냈는데 두 자리에 다 음식이
-// 놓여 둘 다 받은 것처럼 보인다. 같은 주문을 공유하는 좌석을 순서대로 세워, 자기 차례가 와야
-// 자기 앞에 놓이게 한다.
+// 공유 주문도 실제 받은 손님 앞에만 놓는다. 수령자가 없는 구버전 저장은 좌석 순서를 쓴다.
 
 export function seatShareIndex(seats, seat) {
   if (!seat?.orderId) return 0;
@@ -17,6 +12,40 @@ export function seatShareIndex(seats, seat) {
 export function seatHasServedMenu(view, seat, menuId) {
   const order = view?.orders?.find((item) => item.orderId === seat?.orderId);
   if (!order) return false;
-  const share = seatShareIndex(view?.seats, seat);
-  return order.lines.some((line) => line.menuId === menuId && line.served > share);
+  const served = order.lines.reduce((count, line) => count + (line.menuId === menuId ? line.served : 0), 0);
+  if (!served) return false;
+  const receipts = (view.serviceHistory ?? []).filter((entry) => entry.orderId === order.orderId
+    && entry.menuId === menuId && entry.customerId);
+  if (receipts.some((entry) => entry.customerId === seat.customerId)) return true;
+
+  // 구버전 저장을 이어서 플레이하면 일부 수량에만 수령자가 있다.
+  const unknown = served - receipts.length;
+  if (unknown <= 0) return false;
+  const unassigned = view.seats?.filter((candidate) => !receipts.some(
+    (entry) => entry.customerId === candidate.customerId,
+  ));
+  return seatShareIndex(unassigned, seat) < unknown;
+}
+
+// 공동 주문은 말풍선에 보이는 가장 짧은 대기 시간을 기준으로 삼는다. 두 사람의 회복량을 합치지 않는다.
+export function waitRecoveryLabel(orderId, before, after) {
+  const remaining = seats => Math.min(...seats
+    .filter(seat => seat.orderId === orderId && Number.isFinite(seat.waitRemainingMs))
+    .map(seat => seat.waitRemainingMs));
+  const delta = remaining(after) - remaining(before);
+  if (!Number.isFinite(delta) || delta <= 0) return '';
+  return delta < 100 ? '대기 +0.1초 미만' : '대기 +' + Math.floor(delta / 100) / 10 + '초';
+}
+
+export function showWaitRecovery(seatId, label) {
+  const bubble = document.querySelector(`.order-bubble[data-member-seat-ids~="${seatId}"]`);
+  if (!bubble) return;
+  bubble.querySelector('.order-recovery')?.remove();
+  if (!label) return;
+  const badge = document.createElement('span');
+  badge.className = 'order-recovery';
+  badge.setAttribute('aria-hidden', 'true'); // 같은 문구를 하단 상태 알림에서도 읽어 준다.
+  badge.textContent = label;
+  bubble.append(badge);
+  setTimeout(() => badge.remove(), 1800);
 }

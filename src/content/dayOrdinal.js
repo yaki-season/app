@@ -5,7 +5,7 @@ const ORDINALS = ['첫째', '둘째', '셋째', '넷째', '다섯째', '여섯�
 export function dayOrdinal(dayId) {
   const matched = String(dayId ?? '').match(/(\d+)/);
   const index = matched ? Number(matched[1]) : NaN;
-  return Number.isInteger(index) && index >= 1 && index <= ORDINALS.length ? ORDINALS[index - 1] : null;
+  return Number.isInteger(index) && index >= 1 ? ORDINALS[index - 1] ?? (index + '번째') : null;
 }
 
 // '여섯째 날'. 알 수 없는 날짜는 원래 표기를 그대로 돌려준다.

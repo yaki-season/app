@@ -86,7 +86,7 @@ export function createMigrationRegistry({
           ok: false,
           error: createPersistenceError(
             PERSISTENCE_ERROR_CODE.FUTURE_SCHEMA,
-            `미래 저장 schema v${envelope.saveSchemaVersion}는 현재 v${currentVersion}에서 열 수 없습니다.`,
+            `이 파일은 더 새 버전(v${envelope.saveSchemaVersion})에서 저장해 현재 버전(v${currentVersion})으로 열 수 없습니다.`,
             { details: { sourceVersion: envelope.saveSchemaVersion, currentVersion } },
           ),
         };
@@ -102,7 +102,7 @@ export function createMigrationRegistry({
             ok: false,
             error: createPersistenceError(
               PERSISTENCE_ERROR_CODE.MIGRATION_MISSING,
-              `저장 schema v${from} -> v${from + 1} 마이그레이션이 없습니다.`,
+              `저장 형식 v${from}을 v${from + 1}로 바꾸는 기능이 없습니다.`,
               { details: { fromVersion: from, toVersion: from + 1 } },
             ),
           };
@@ -118,7 +118,7 @@ export function createMigrationRegistry({
             ok: false,
             error: createPersistenceError(
               PERSISTENCE_ERROR_CODE.MIGRATION_FAILED,
-              `저장 schema v${from} -> v${from + 1} 마이그레이션에 실패했습니다.`,
+              `저장 형식 v${from}을 v${from + 1}로 바꾸지 못했습니다.`,
               { cause, details: { fromVersion: from, toVersion: from + 1 } },
             ),
           };
@@ -162,7 +162,7 @@ export function validateSerializedSave(text, {
       ok: false,
       error: createPersistenceError(
         PERSISTENCE_ERROR_CODE.INVALID_ENVELOPE,
-        '저장 envelope 형식이 올바르지 않습니다.',
+        '저장 파일 형식이 올바르지 않습니다.',
         { details: { errors: shapeErrors } },
       ),
     };
@@ -181,7 +181,7 @@ export function validateSerializedSave(text, {
       ok: false,
       error: createPersistenceError(
         PERSISTENCE_ERROR_CODE.INVALID_PAYLOAD,
-        `호환되지 않는 콘텐츠 버전입니다: ${parsed.contentVersion}`,
+        `이 게임에서는 콘텐츠 버전 ${parsed.contentVersion}을 불러올 수 없습니다.`,
         { details: { contentVersion: parsed.contentVersion } },
       ),
     };
@@ -198,7 +198,7 @@ export function validateSerializedSave(text, {
       ok: false,
       error: createPersistenceError(
         PERSISTENCE_ERROR_CODE.INVALID_PAYLOAD,
-        '저장 payload 호환 변환에 실패했습니다.',
+        '저장한 내용을 현재 버전에 맞게 변환하지 못했습니다.',
         { cause },
       ),
     };
@@ -213,7 +213,7 @@ export function validateSerializedSave(text, {
       ok: false,
       error: createPersistenceError(
         PERSISTENCE_ERROR_CODE.INVALID_PAYLOAD,
-        '저장 payload가 현재 캠페인 계약과 맞지 않습니다.',
+        '저장한 내용을 이번 캠페인에서 불러올 수 없습니다.',
         { details: { errors: payloadResult?.errors ?? ['payload 검증 실패'] } },
       ),
     };

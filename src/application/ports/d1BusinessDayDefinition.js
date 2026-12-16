@@ -1,3 +1,4 @@
+import { businessDayContent } from '../../content/businessDay.js';
 import { createD1BusinessDayDefinition } from '../../domain/businessDay/d1BusinessDay.js';
 
 export const D1_BUSINESS_DAY_RELEASE_SCHEMA_VERSION = 1;
@@ -137,38 +138,30 @@ export function consumeD1BusinessDayReleaseDefinition(releaseDefinition) {
   }
 
   try {
-    const customers = releaseDefinition.waves.flatMap((wave) => wave.customers);
-    const orders = customers.map((customer) => customer.order);
-    const items = orders.reduce(
-      (total, order) => total + order.lines.reduce((sum, line) => sum + line.quantity, 0),
-      0,
-    );
-    if (
-      releaseDefinition.totals.customers !== customers.length
-      || releaseDefinition.totals.orders !== orders.length
-      || releaseDefinition.totals.items !== items
-    ) {
-      return failure(
-        D1_DEFINITION_CONSUMER_ERROR_CODE.CONTRACT_INVALID,
-        'D1 release definition totals가 wave 주문 합계와 다릅니다.',
-        { fields: Object.freeze(['totals']) },
-      );
-    }
     const domainRecord = structuredClone(releaseDefinition);
     domainRecord.id = releaseDefinition.source.dayId;
     delete domainRecord.schemaVersion;
     delete domainRecord.source;
     delete domainRecord.totals;
     const definition = createD1BusinessDayDefinition(domainRecord);
+    const content = businessDayContent(definition);
+    if (Object.keys(content.totals).some((key) => releaseDefinition.totals[key] !== content.totals[key])) {
+      return failure(
+        D1_DEFINITION_CONSUMER_ERROR_CODE.CONTRACT_INVALID,
+        'D1 release definition totals가 wave 주문 합계와 다릅니다.',
+        { fields: Object.freeze(['totals']) },
+      );
+    }
     return {
       ok: true,
       release: Object.freeze({
         id: releaseDefinition.id,
         schemaVersion: releaseDefinition.schemaVersion,
         source: Object.freeze(structuredClone(releaseDefinition.source)),
-        totals: Object.freeze(structuredClone(releaseDefinition.totals)),
+        totals: content.totals,
       }),
       definition,
+      ...content,
     };
   } catch (cause) {
     return failure(

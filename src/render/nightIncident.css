@@ -1,0 +1,97 @@
+dialog.night-incident {
+  --gutter: clamp(20px, 3.3vw, 44px);
+  --gold: #f6c57d;
+  width: min(92vw, 50em);
+  max-width: none;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #b08153;
+  border-radius: 6px;
+  background: #271812;
+  color: #fff4df;
+  box-shadow: 0 24px 80px #0e0605cd, 0 0 0 4px #1e120cc7;
+  font: 400 clamp(16px, min(1.34vw, 2.3vh), 20px)/1.55 system-ui, sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.night-incident::backdrop { background: #110907b8; backdrop-filter: blur(3px); }
+.night-head {
+  display: flex;
+  align-items: flex-end;
+  padding-inline: var(--gutter);
+  background: radial-gradient(ellipse 48% 155% at 76% 90%, #be733f88, transparent),
+    linear-gradient(115deg, #301b15, #68341f 73%, #371810);
+  border-bottom: 3px double #c78a54;
+}
+.night-heading { margin-right: auto; padding: 1.25em 0 1em; }
+.night-heading small { display: flex; align-items: center; gap: .7em; color: var(--gold); font-weight: 650; letter-spacing: .2em; }
+.night-heading small::before {
+  content: ''; width: .93em; height: 1.2em;
+  background: repeating-linear-gradient(#82230d52 0 1px, transparent 1px 3px), radial-gradient(#ffca68, #e4572e);
+  border-radius: 43%;
+  box-shadow: 0 0 .85em #fb814f96;
+}
+.night-heading h2 { margin: .22em 0 .18em; font: bold 1.8em/1.3 'AppleMyungjo', serif; }
+.night-heading span { color: #efd0ab; font-size: .9em; }
+.night-head .guest-portrait {
+  width: min(9em, 19vw, 21vh);
+  flex: none;
+  aspect-ratio: 1;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 9px #2c130c44);
+}
+.night-head .guest-portrait + .guest-portrait { margin-left: -.85em; }
+.night-script { display: grid; gap: .63em; padding: 1.25em var(--gutter); }
+.night-script p { margin: 0; }
+.night-aside { color: #e3c4a4; font: .98em/1.6 'AppleMyungjo', serif; }
+.night-speech { display: grid; grid-template-columns: 4.4em 1fr; }
+.night-speech b, .night-result b { color: var(--gold); }
+.night-actions { margin-inline: var(--gutter); border-top: 1px solid #855c3d; padding: 1em 0 .65em; }
+.night-actions h3 { margin: 0 0 .65em; font-size: .96em; font-weight: 600; color: var(--gold); }
+.night-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8em; }
+.night-actions button {
+  font: inherit;
+  color: #422515;
+  border: 1px solid #e9b97b;
+  border-radius: 4px;
+  background: #f7e6c6;
+  cursor: pointer;
+  min-height: 44px;
+}
+.night-actions button:hover { background: #fff4df; }
+.night-actions button:focus-visible { outline: 3px solid #f9b146; outline-offset: 3px; }
+.night-actions .night-choice { display: flex; flex-direction: column; gap: .35em; padding: .8em 1.1em; text-align: left; }
+.night-choice small { font-size: .84em; color: #804326; }
+.night-actions .night-pass {
+  display: block; margin: .6em auto 0; padding: .35em 1em;
+  font-size: .89em; background: transparent; color: #edd6b9; border: none;
+}
+.night-actions .night-pass:hover { color: white; background: #4d3020; }
+.night-pass kbd { margin-left: .7em; border: 1px solid #a08365; border-radius: 3px; padding: .03em .35em; font: inherit; font-size: .84em; }
+.night-heading .night-kicker { letter-spacing:.04em; }
+.night-heading .night-kicker::before { flex:none; }
+.night-route { margin:.8em 0 0; color:#f2cd95; font-size:.88em; text-align:center; }
+.night-actions .night-route + .night-pass { margin-top:.2em; }
+.night-error:empty { display: none; }
+.night-error { text-align: center; color: #ffa780; margin: .7em 0 0; }
+.night-result { margin: .3em 0 1em; }
+.night-result p { margin: .38em 0; }
+.night-result small { color: #e3c4a4; }
+.night-actions .night-resume { display: block; margin: 0 0 .65em auto; font-weight: 700; padding: .55em 2.4em; }
+@media (max-height: 760px), (max-width: 650px) {
+  .night-heading { padding: .85em 0 .7em; }
+  .night-heading h2 { font-size: 1.55em; }
+  .night-head .guest-portrait { width: min(7.2em, 18vw, 20vh); }
+  .night-script { padding-block: 1em; gap: .45em; }
+  .night-actions { padding-block: .75em .4em; }
+  .night-actions .night-choice { padding: .65em .8em; }
+}
+@media (max-width: 650px) {
+  .night-options { grid-template-columns: 1fr; gap: .6em; }
+  .night-speech { grid-template-columns: 3.8em 1fr; }
+  .night-heading h2 { font-size: 1.34em; }
+  .night-actions .night-choice { gap: .1em; }
+}

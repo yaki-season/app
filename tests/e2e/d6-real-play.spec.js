@@ -26,9 +26,14 @@ async function click(page, target) {
   throw new Error('대화 이후 실제 조작을 재개하지 못했습니다');
 }
 async function nav(page, station) {
-  if (await D(page, 'activeScreen') === `SCR-SVC-${station}`) return;
-  await click(page, page.getByTestId(`quicknav-SCR-SVC-${station}`));
-  await page.waitForFunction(() => !window.__d1GameDebug.isTransitioning());
+  const target = `SCR-SVC-${station}`;
+  // 이동 도중 시작한 배웅은 손님 화면으로 전환한다. 대화를 마치고 복귀한 작업대를 확인한다.
+  for (let i = 0; i < 6; i++) {
+    await page.waitForFunction(() => !window.__d1GameDebug.isTransitioning());
+    if (await D(page, 'activeScreen') === target) return;
+    await click(page, page.getByTestId(`quicknav-${target}`));
+  }
+  expect(await D(page, 'activeScreen')).toBe(target);
 }
 async function object(page, key) {
   // 배웅 대화는 손님 화면에서 듣는다. 그 뒤 원래 작업대로 실제 이동해 조리를 잇는다.
@@ -97,7 +102,7 @@ test('D6 실입력 완주: 실제 조리 시간으로 10주문·22항목을 제�
   await page.goto('/public-shell.html');
   await page.evaluate(key => {
     localStorage.clear();
-    localStorage.setItem(key, JSON.stringify({ stateVersion: 1, dayId: 'd6', daySeed: 7, customerRandomizationVersion: 2 }));
+    localStorage.setItem(key, JSON.stringify({ stateVersion: 1, dayId: 'd6', daySeed: 7, customerRandomizationVersion: 4 }));
   }, FIRST_ORDER_RUNTIME_STORAGE_KEY);
   await page.goto('/d1-game.html?day=d6&devUnlock=1');
   await page.waitForFunction(() => window.__d1GameDebug?.businessSession?.().ok);
@@ -159,8 +164,12 @@ test('D6 실입력 완주: 실제 조리 시간으로 10주문·22항목을 제�
   expect(view.orders.filter(o => o.status === 'completed')).toHaveLength(10);
   expect(view.orders.reduce((sum, o) => sum + o.lines.reduce((n, l) => n + l.served, 0), 0)).toBe(22);
   await page.locator('#postBusinessAction').click();
+  await page.getByTestId('closing-skip').click();
   await expect(page.getByTestId('continue-button')).toBeVisible();
-  await expect(page.getByTestId('post-business-title')).toHaveText('스테이지 클리어!');
+  await expect(page.getByTestId('post-business-title')).toHaveText('영업 종료');
+  await expect(page.getByTestId('result-sales')).toHaveText('91');
+  await expect(page.getByTestId('result-tip')).toHaveText('20');
+  await expect(page.getByTestId('result-orders')).toHaveText('10 / 10');
   await expect(page.getByTestId('result-earnings')).toHaveText('+111');
   await expect(page.getByTestId('result-reputation')).toHaveText('+30');
   const campaign = await D(page, 'campaignState');
@@ -169,12 +178,19 @@ test('D6 실입력 완주: 실제 조리 시간으로 10주문·22항목을 제�
   expect(campaign.campaign.nodeId).toBe('d6-complete');
   expect(campaign.progression.unlockIds).toContain('day-d7');
   expect(campaign.economy.settlements.at(-1).summary.customers).toMatchObject({ visited: 10, lost: 0, cleanedSeats: 10 });
-  for (const key of ['tsukioka', 'ren', 'mio', 'sae', 'hayato', 'genji', 'akane', 'naoko', 'shun', 'daichi']) for (const beat of ['arrival', 'departure'])
-    expect(campaign.story.flagIds).toContain(`guest:${key}:d6:scene:${beat}`);
+  // 시드 7의 v4 편성에는 이름 없는 손님 한 명이 있다. 모든 손님의 실제 주문과
+  // 단골 전원의 두 장면을 대조해 다른 사람의 대사나 기록이 섞이지 않도록 한다.
+  expect(view.orders.map(order => order.customerId)).toEqual([
+    'D6-SOLO-6', 'D6-OFFICE-SOTA', 'D6-OFFICE-FUMI', 'D6-SOLO-8', 'D6-OFFICE-KATSU',
+    'D6-OFFICE-NAGI', 'D6-OFFICE-5', 'D6-EXTRA-5', 'D6-OFFICE-9', 'REGULAR_TSUKIOKA',
+  ]);
+  const regulars = ['naoko', 'sota', 'fumi', 'shun', 'katsu', 'nagi', 'genji', 'daichi', 'tsukioka'];
+  const expectedScenes = regulars.flatMap(key => ['arrival', 'departure'].map(beat => `guest:${key}:d6:scene:${beat}`));
+  expect(campaign.story.flagIds.filter(id => id.includes(':d6:scene:')).sort()).toEqual(expectedScenes.sort());
   console.log('D6 real-input final:', JSON.stringify({ peakSeats, summary: campaign.economy.settlements.at(-1).summary }));
   await page.locator('#continueButton').click();
   await expect(page.locator('body')).toHaveAttribute('data-scene-id', 'SCN-D6-EPILOGUE');
   await page.getByRole('button', { name: '시작 화면으로' }).click();
-  await expect(page.getByRole('button', { name: '후일담 다시 읽기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '영업 이어가기' })).toBeVisible();
   expect(errors).toEqual([]);
 });

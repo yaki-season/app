@@ -16,7 +16,7 @@ function mapStorageError(operation, cause) {
     : operation === 'remove'
       ? PERSISTENCE_ERROR_CODE.REMOVE_FAILED
       : PERSISTENCE_ERROR_CODE.WRITE_FAILED;
-  return new StoragePortError(code, `localStorage ${operation} 작업에 실패했습니다.`, cause);
+  return new StoragePortError(code, `브라우저 저장소에서 ${operation} 작업을 마치지 못했습니다.`, cause);
 }
 
 export class LocalStorageAdapter {
@@ -24,7 +24,7 @@ export class LocalStorageAdapter {
     if (!storage) {
       throw new StoragePortError(
         PERSISTENCE_ERROR_CODE.STORAGE_UNAVAILABLE,
-        'localStorage를 사용할 수 없습니다.',
+        '이 브라우저의 저장소를 사용할 수 없습니다.',
       );
     }
     this.storage = storage;

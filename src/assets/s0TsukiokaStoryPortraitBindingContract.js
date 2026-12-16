@@ -1,8 +1,11 @@
 export const S0_TSUKIOKA_STORY_DIALOGUE_VARIANTS = Object.freeze({
-  'DLG-D1-PRE-002': 'calm',
-  'DLG-D2-PRE-002': 'calm',
-  'DLG-D3-POST-003': 'supportive',
-  'DLG-D4-PRE-002': 'calm',
+  'DLG-D1-PRE-001': 'calm',
+  'DLG-D1-PRE-003': 'supportive',
+  'DLG-D2-PRE-003': 'calm',
+  'DLG-D4-PRE-001': 'calm',
+  'DLG-D4-PRE-003': 'calm',
+  'DLG-D4-POST-001': 'calm',
+  'DLG-D4-POST-003': 'supportive',
   'DLG-D6-PRE-002': 'calm',
 });
 

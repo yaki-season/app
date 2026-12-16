@@ -43,7 +43,7 @@ export function createPublicShellDialogs({
       content: [
         element('p', {
           className: 'notice',
-          text: '진단에는 개인정보, 브라우저 경로, 저장 payload, 대사·원본 콘텐츠가 포함되지 않습니다.',
+          text: '진단 정보에는 개인정보, 브라우저 경로, 저장 내용, 대사와 원본 콘텐츠가 들어가지 않습니다.',
         }),
         element('pre', { text }),
       ],
@@ -106,7 +106,7 @@ export function createPublicShellDialogs({
         list,
         element('p', {
           className: 'notice',
-          text: '이 브라우저에 저장되며 이야기와 영업 화면에도 적용됩니다.',
+          text: '이 브라우저에 설정을 저장하면 이야기와 영업 화면에도 적용됩니다.',
         }),
       ],
       actions: [

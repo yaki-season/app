@@ -90,7 +90,8 @@ export const D1_GRILL_NEGIMA_SPRITE_ROLE = Object.freeze({
 });
 
 export function runtimeAssetUrl(url, pathname = globalThis.location?.pathname ?? '/') {
-  if (!pathname.startsWith('/src/') || url.startsWith('/public/')) return url;
+  if (!pathname.startsWith('/src/') || url.startsWith('/public/')
+    || url.startsWith('/charcoal-review/') || url.startsWith('/pantry-review/')) return url;
   return `/public${url}`;
 }
 

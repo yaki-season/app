@@ -10,6 +10,8 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="./game.css">
 <link rel="stylesheet" href="./d1-game.css">
+<link rel="stylesheet" href="./render/relationshipBook.css">
+<link rel="stylesheet" href="./render/nightIncident.css">
 <link rel="stylesheet" href="./presentation/page-entry.css">
 <script type="importmap">
 { "imports": { "three": "/node_modules/three/build/three.module.js" } }
@@ -17,8 +19,8 @@
 </head>
 <body data-entry-state="loading">
   <section id="entry-status" class="entry-status" role="status">
-    <h1>오늘의 가게를 준비하고 있어요</h1>
-    <p>준비가 끝날 때까지 영업 시간은 흐르지 않습니다.</p>
+    <h1>영업을 준비하고 있어요</h1>
+    <p>준비가 끝난 뒤부터 영업 시간을 셉니다.</p>
     <nav class="entry-recovery" hidden><a href="">다시 시도</a><a href="./public-shell.html">시작 화면으로</a></nav>
   </section>
   <canvas id="scene" data-testid="scene-canvas"></canvas>
@@ -47,7 +49,7 @@
   <header id="svcBar" data-testid="svc-bar">
     <span id="svcStation" class="svc-station" data-testid="svc-station">손님</span>
     <ol id="receipts" class="receipts" data-testid="svc-receipts" aria-label="조립 진행"></ol>
-    <span id="orderHud" class="order-hud" data-testid="order-hud"></span>
+    <nav id="orderHud" class="order-hud" data-testid="order-hud" aria-label="주문서" hidden></nav>
     <button id="recipeBookToggle" class="recipe-book-toggle" data-testid="recipe-book-toggle" type="button" aria-expanded="false" aria-controls="recipeBook">비법노트</button>
     <button id="guestJournalToggle" class="recipe-book-toggle" type="button" aria-expanded="false" aria-controls="guestJournal">손님 기록</button>
     <span id="businessClock" class="business-clock" data-testid="business-clock">17:30</span>
@@ -58,32 +60,31 @@
   <button id="navLeft" class="side-nav left" data-testid="nav-left" aria-label="이전 화면">‹</button>
   <button id="navRight" class="side-nav right" data-testid="nav-right" aria-label="다음 화면">›</button>
 
-  <nav id="assemblyRecipePicker" class="assembly-recipe-picker" data-testid="assembly-recipe-picker" aria-label="조립할 꼬치 선택" hidden>
-    <span>꼬치 종류</span>
-    <button type="button" data-menu-id="negima" aria-pressed="true">네기마</button>
-    <button type="button" data-menu-id="momo" aria-pressed="false">모모</button>
-    <button type="button" data-menu-id="kawa" data-d5-only="true" aria-pressed="false">토리카와</button>
-  </nav>
-  <section id="assemblyTarePanel" class="assembly-tare-panel" data-testid="assembly-tare-panel" aria-label="타레 양념" hidden>
-    <button
-      id="assemblyTarePot"
-      class="assembly-tare-pot"
-      type="button"
-      data-testid="assembly-tare-pot"
-      aria-pressed="false"
-      aria-keyshortcuts="ArrowLeft ArrowRight"
-      disabled
-    >
-      <img id="assemblyTarePotArt" src="/assets/campaign/d3/prop-tare-sauce-pot-r2-b1.png" alt="">
-      <span><strong>타레 양념</strong><small>조립한 꼬치에 붓으로 바르기</small></span>
-    </button>
-    <div class="assembly-tare-guide">
-      <strong id="assemblyTareProgress" aria-live="polite">꼬치를 먼저 조립하세요</strong>
-      <small>소스통을 누른 뒤 꼬치 위를 한 번 좌우로 끝까지 칠하세요</small>
+  <section id="assemblyBoard" class="assembly-board" aria-label="조립할 꼬치" hidden>
+    <nav id="assemblyRecipePicker" class="assembly-recipe-picker" data-testid="assembly-recipe-picker" aria-label="부위별 꼬치 선택" hidden></nav>
+    <section id="assemblyTarePanel" class="assembly-tare-panel" data-testid="assembly-tare-panel" aria-label="타레 양념" hidden>
+      <button id="assemblyTarePot" class="assembly-tare-pot" type="button" data-testid="assembly-tare-pot"
+        aria-pressed="false" aria-keyshortcuts="ArrowLeft ArrowRight" aria-describedby="assemblyTareProgress" disabled>
+        <img id="assemblyTarePotArt" src="/assets/campaign/d3/prop-tare-sauce-pot-r2-b1.png" alt="">
+        <strong>타레 양념</strong>
+      </button>
+      <span id="assemblyTareProgress" aria-live="polite"></span>
       <div class="assembly-tare-meter" role="progressbar" aria-label="타레 도포 범위" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <span id="assemblyTareFill"></span>
       </div>
+    </section>
+    <small class="skewer-change-note" hidden>꼬치를 옮기면 다른 종류를 고를 수 있어요</small>
+  </section>
+
+  <section id="assemblyPrep" class="assembly-prep" data-testid="assembly-prep" aria-label="손질한 판" hidden>
+    <div>
+      <strong id="prepStock"></strong>
+      <span id="prepNote" aria-live="polite"></span>
+      <select id="prepOrder" data-testid="assembly-prep-order" aria-label="손질한 한 판을 쓸 주문" hidden></select>
     </div>
+    <button type="button" id="prepUse" data-testid="assembly-prep-use" aria-describedby="prepStock prepNote">한 판 쓰기</button>
+    <button type="button" id="prepCancel" data-testid="assembly-prep-cancel" hidden>판 돌려놓기</button>
+    <button type="button" id="prepTransfer" data-testid="assembly-prep-transfer" hidden>쟁반으로</button>
   </section>
 
   <!-- 그릴 전용 재고 UI. 생꼬치는 한 장의 카드로 배치하고 완성품은 공용 준비 목록을 읽기 전용으로 투영한다. -->
@@ -193,10 +194,10 @@
         <button data-act="finish" data-testid="drink-finish">완성</button>
       </div>
       <div class="drink-overflow" data-testid="drink-overflow" hidden>
-        <strong>잔이 넘쳤어요 · 낮은 품질</strong>
+        <strong>잔이 넘쳤어요. 실패 등급이라 이대로 내면 손님이 떠나요.</strong>
         <div class="drink-overflow-actions">
-          <button data-act="serve-low" data-testid="drink-serve-low">계속 만들기</button>
-          <button data-act="discard" data-testid="drink-discard">폐기</button>
+          <button data-act="serve-low" data-testid="drink-serve-low">실패 등급으로 보관</button>
+          <button data-act="discard" data-testid="drink-discard">버리고 새로 따르기</button>
         </div>
       </div>
     </section>
@@ -251,10 +252,10 @@
       </div>
       <p id="highballHint" class="highball-hint" aria-live="polite">빈 잔을 가져오세요</p>
       <div id="highballOverflow" class="highball-overflow" data-testid="highball-overflow" hidden>
-        <strong>잔이 넘쳤어요 · 낮은 품질</strong>
+        <strong>잔이 넘쳤어요. 실패 등급이라 이대로 내면 손님이 떠나요.</strong>
         <div class="drink-overflow-actions">
-          <button type="button" data-highball-act="serve-low">계속 만들기</button>
-          <button type="button" data-highball-act="discard">폐기</button>
+          <button type="button" data-highball-act="serve-low">실패 등급으로 보관</button>
+          <button type="button" data-highball-act="discard">버리고 다시 만들기</button>
         </div>
       </div>
     </section>
@@ -295,12 +296,14 @@
     <div id="customerServeTargets" class="customer-serve-targets"></div>
   </section>
 
-  <section id="serveQuantity" class="serve-quantity" data-testid="serve-quantity" aria-labelledby="serveQuantityTitle" hidden>
-    <strong id="serveQuantityTitle">제공 수량 선택</strong>
+  <div id="serveBackdrop" aria-hidden="true"></div>
+  <section id="serveQuantity" class="serve-quantity" role="dialog" aria-modal="true" aria-describedby="serveQuantitySummary" data-testid="serve-quantity" aria-labelledby="serveQuantityTitle" hidden>
+    <strong id="serveQuantityTitle">몇 개를 낼까요?</strong>
     <p id="serveQuantitySummary"></p>
     <div>
-      <button type="button" data-act="serve-one" data-testid="serve-one">1개만 제공</button>
-      <button type="button" data-act="serve-all" data-testid="serve-all">다 주기</button>
+      <button type="button" data-act="serve-one" data-testid="serve-one">1개만 내기</button>
+      <button type="button" data-act="serve-all" data-testid="serve-all">같은 등급끼리 내기</button>
+      <button type="button" data-act="serve-retry" data-testid="serve-retry" hidden>다시 만들기</button>
       <button type="button" data-act="serve-cancel" data-testid="serve-cancel">취소</button>
     </div>
   </section>
@@ -318,7 +321,7 @@
     hidden
   >
     <div class="departure-cutscene__dialogue">
-      <p id="guestSceneTitle" class="departure-cutscene__eyebrow"></p>
+      <p class="departure-cutscene__eyebrow"><span id="guestSceneTitle"></span><span id="guestDepartureReason"></span></p>
       <strong id="departureCutsceneSpeaker">츠키오카 세이지</strong>
       <p id="departureCutsceneLine" aria-live="polite" aria-atomic="true"></p>
       <button id="departureCutsceneContinue" type="button" data-testid="departure-cutscene-continue">계속</button>
@@ -330,6 +333,10 @@
   <section id="guestJournal" class="guest-journal" role="dialog" aria-modal="true" aria-labelledby="guestJournalTitle" hidden>
     <div class="guest-journal__page">
       <header><div><small>저녁의 기록</small><h2 id="guestJournalTitle">이 골목의 손님들</h2></div><button id="guestJournalClose" type="button">닫기</button></header>
+      <details id="serviceHistory" hidden>
+        <summary>주문을 마친 손님과 떠난 손님</summary>
+        <ol></ol>
+      </details>
       <div id="guestJournalEntries"></div>
     </div>
   </section>
@@ -344,7 +351,7 @@
     hidden
   >
     <div class="runtime-pause__card">
-      <p>모든 영업·조리 시간이 멈췄습니다</p>
+      <p>영업 시간과 조리 시간이 모두 멈췄어요</p>
       <h2 id="runtimePauseTitle">일시정지</h2>
       <button id="runtimePauseResume" type="button" data-testid="runtime-pause-resume">영업 계속</button>
       <a class="runtime-pause-home" href="./public-shell.html">저장하고 시작 화면으로</a>
@@ -354,19 +361,42 @@
   <!-- 퀵 전환 -->
   <nav id="quickNav" class="quick-nav" data-testid="quick-nav" aria-label="화면 빠른 전환"></nav>
 
-  <div id="hint" class="hint" data-testid="hint"></div>
+  <div id="hint" class="hint" role="status" data-testid="hint"></div>
 
-  <!-- 마감 뒤에는 이번 영업의 보상만 보여준다. -->
+  <!-- 숯불을 낮추면 저장과 동시에 연출을 시작한다. 다시 연 장부에서는 연출을 건너뛴다. -->
   <section id="postBusinessPanel" class="post-business-panel" data-testid="post-business-panel" hidden>
-    <div class="stage-result-card">
+    <img id="ledgerArt" data-asset-id="IL-D4-EPILOGUE-TORIKAWA-PIXEL" alt="" hidden>
+    <div id="closingScene" data-testid="closing-scene" hidden>
+      <img class="wash-art" data-asset-id="IL-D4-EPILOGUE-CLEANUP-PIXEL" alt="">
+      <img class="clean-art" data-asset-id="IL-D4-POST-PIXEL" alt="">
+      <div class="closing-exterior">
+        <img data-asset-id="BG-EXTERIOR-S0-GATE-OPEN" alt="">
+        <div class="closing-doors">
+          <img data-asset-id="BG-EXTERIOR-S0-CLOSED" alt="">
+          <img data-asset-id="BG-EXTERIOR-S0-CLOSED" alt="">
+        </div>
+      </div>
+      <div class="closing-caption">
+        <h1 id="closingTitle">영업 종료</h1>
+        <p id="closingCaption" aria-live="polite"></p>
+      </div>
+      <button id="closingSkip" type="button" data-testid="closing-skip">장부 바로 보기</button>
+    </div>
+    <div id="resultCard" class="stage-result-card">
       <p id="resultDay" class="result-day"></p>
-      <div id="resultSeal" class="result-seal" aria-hidden="true">✓</div>
       <h1 id="postBusinessTitle" class="post-business-title" data-testid="post-business-title" tabindex="-1"></h1>
       <p id="postBusinessSummary" class="post-business-summary" data-testid="post-business-summary"></p>
       <dl id="resultRewards" class="result-rewards" hidden>
-        <div><dt>이번 영업 수입 <small>팁 포함</small></dt><dd id="resultEarnings" data-testid="result-earnings"></dd></div>
+        <div><dt>매출</dt><dd id="resultSales" data-testid="result-sales"></dd></div>
+        <div><dt>팁</dt><dd id="resultTip" data-testid="result-tip"></dd></div>
+        <div class="result-total"><dt>오늘 수입</dt><dd id="resultEarnings" data-testid="result-earnings"></dd></div>
+        <div><dt>마친 주문<span class="sr-only"> / 접수한 주문</span></dt><dd id="resultOrders" data-testid="result-orders"></dd></div>
         <div><dt>명성 변화</dt><dd id="resultReputation" data-testid="result-reputation"></dd></div>
       </dl>
+      <p id="resultGuestNote" class="result-guest-note" hidden>
+        <strong id="resultGuestName">츠키오카 씨와의 약속</strong>
+        <span id="resultGuestText"></span>
+      </p>
       <p id="resultSaveStatus" class="result-save-status" role="status"></p>
       <button id="postBusinessAction" type="button" data-testid="post-business-action"></button>
       <div id="resultOverlay" class="result-confirmation" data-testid="result-overlay" hidden>
@@ -399,7 +429,7 @@
       const entry = document.querySelector('#entry-status');
       entry.hidden = false;
       entry.querySelector('h1').textContent = '가게를 준비하지 못했습니다';
-      entry.querySelector('p').textContent = '연결을 확인하고 다시 시도해 주세요. 저장된 영업은 유지됩니다.';
+      entry.querySelector('p').textContent = '연결을 확인하고 다시 시도해 주세요. 저장한 내용은 그대로입니다.';
       entry.querySelector('.entry-recovery').hidden = false;
       console.error('BUSINESS_BOOT_FAILED', error?.name);
     });

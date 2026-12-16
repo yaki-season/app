@@ -1,4 +1,5 @@
 import { selectArrivalSeats } from './seatSelection.js';
+import { storyGuestForCustomer } from './storyGuests.js';
 
 export const D1_DAY_PHASE = Object.freeze({
   OPEN: 'open',
@@ -305,6 +306,7 @@ export function createD1BusinessDayState({ definition, runId, seed = 1 }) {
     seatingSeed: seed >>> 0,
     clock: {
       elapsedMs: 0,
+      activeMs: 0,
       targetMs: definition.sessionTargetMs,
       gameMinute: definition.businessWindow?.startMinute ?? (17 * 60 + 30),
       paused: false,
@@ -327,8 +329,10 @@ export function createD1BusinessDayState({ definition, runId, seed = 1 }) {
     seats: definition.seatIds.map(makeSeat),
     customers: {},
     orders: {},
+    serviceSequence: 0,
     ledger: [],
     guestServings: [],
+    encounters: [],
     guestStory: { completedIds: [], active: null, pendingIds: [] },
     handledEventIds: [],
     failureCauseIds: [],
@@ -423,6 +427,23 @@ const SEATED_VISIBLE_PHASES = new Set([
   D1_CUSTOMER_PHASE.EATING,
 ]);
 
+function recordEncounters(state, encounters) {
+  const seated = [];
+  for (const seat of state.seats) {
+    if (seat.status !== 'occupied') continue;
+    const guest = state.customers[seat.customerId];
+    if (guest?.seatId !== seat.id || !SEATED_VISIBLE_PHASES.has(guest.phase)) continue;
+    const key = storyGuestForCustomer(guest.id)?.key;
+    if (key) seated.push(key);
+  }
+  seated.sort();
+  for (let i = 0; i < seated.length; i++) {
+    for (let j = i + 1; j < seated.length; j++) {
+      if (seated[i] !== seated[j]) encounters.add(`${seated[i]}:${seated[j]}`);
+    }
+  }
+}
+
 function firstWaveStillSeated(state, definition) {
   return (definition.waves[0]?.customers ?? []).some((customer) => (
     SEATED_VISIBLE_PHASES.has(state.customers[customer.id]?.phase)
@@ -504,18 +525,35 @@ function menuPolicy(definition, menuId) {
   };
 }
 
-function seasoningMatches(line, seasoning) {
-  // 이전 D1~D3 port는 양념 필드를 보내지 않았다. null은 호환용 wildcard로 두고,
-  // D4 prepared item처럼 값이 명시된 경우에만 타레/기본을 엄격히 구분한다.
+export function seasoningMatches(line, seasoning) {
+  // 양념을 생략한 기존 모의 명령만 허용한다. 초기 주문의 none 꼬치는 기본 소금이다.
   if (seasoning == null) return true;
-  if (line.seasoning === 'tare') return seasoning === 'tare';
-  return seasoning !== 'tare';
+  if (line.seasoning === 'tare' || line.seasoning === 'salt') return seasoning === line.seasoning;
+  return seasoning === 'none'
+    || (seasoning === 'salt' && ['negima', 'momo', 'kawa'].includes(line.menuId));
 }
 
-function remainingForMenu(order, menuId, seasoning = null) {
-  return order.lines
-    .filter((line) => line.menuId === menuId && seasoningMatches(line, seasoning))
-    .reduce((sum, line) => sum + line.quantity - line.servedQualities.length, 0);
+function remainingItems(lines) {
+  return lines.reduce((sum, line) => sum + line.quantity - line.servedQualities.length, 0);
+}
+
+function serviceEvent(state, customer, endReason, item = {}) {
+  state.serviceSequence += 1;
+  return {
+    sequence: state.serviceSequence,
+    servedAtMs: state.clock.activeMs,
+    customerId: customer.id,
+    groupId: customer.groupId,
+    seatId: customer.seatId,
+    orderId: customer.orderId,
+    eventId: item.eventId ?? null,
+    productId: item.productId ?? null,
+    menuId: item.menuId ?? null,
+    seasoning: item.seasoning ?? null,
+    quality: item.quality ?? null,
+    remaining: item.remaining ?? 0,
+    endReason,
+  };
 }
 
 function orderQualitySamples(order, definition) {
@@ -623,6 +661,8 @@ function failCustomers(state, definition, customer, cause) {
     type: 'reputation',
     amount: -1,
     causeId,
+    // Fail은 수령 내역에 남는다. 시간 초과만 공통 이탈 사유와 함께 한 번 기록한다.
+    ...(cause === 'patience' && { departure: serviceEvent(state, customer, cause) }),
   });
 }
 
@@ -753,9 +793,20 @@ export function advanceD1BusinessDay(state, definition, deltaMs) {
     D1_DAY_PHASE.COMPLETE,
   ].includes(state.phase)) return clone(state);
   const next = clone(state);
+  const encounters = new Set(next.encounters);
+  let observedVisitors = -1;
   let remaining = deltaMs;
   while (remaining > 0) {
     const step = Math.min(remaining, 100);
+    // 입장 마감으로 표시 시각이 멈춘 뒤에도 실제 제공 시각은 흘러간다.
+    if ([D1_DAY_PHASE.OPEN, D1_DAY_PHASE.CLOSING_DRAIN].includes(next.phase)) {
+      // 구간 끝에 퇴장·입장이 겹쳐도 만남이 아니다. 같은 호출 안에서는 새 입장 뒤에만 새 쌍이 생긴다.
+      if (observedVisitors !== next.metrics.visitedCustomers) {
+        recordEncounters(next, encounters);
+        observedVisitors = next.metrics.visitedCustomers;
+      }
+      next.clock.activeMs += step;
+    }
     if (next.phase === D1_DAY_PHASE.OPEN) {
       next.clock.elapsedMs = Math.min(next.clock.targetMs, next.clock.elapsedMs + step);
       updateGameClock(next, definition);
@@ -765,6 +816,7 @@ export function advanceD1BusinessDay(state, definition, deltaMs) {
     updateClosingPhase(next, definition);
     remaining -= step;
   }
+  next.encounters = [...encounters];
   return next;
 }
 
@@ -780,6 +832,105 @@ function prepareCommand(state, eventId) {
   const next = clone(state);
   next.handledEventIds.push(eventId);
   return { duplicate: false, next };
+}
+
+function serveItems(state, next, definition, command) {
+  const customer = next.customers[command.customerId];
+  const order = customer ? next.orders[customer.orderId] : null;
+  if (!customer || !order) return commandError(state, 'customer-not-found');
+  if (customer.phase !== D1_CUSTOMER_PHASE.WAITING) {
+    return commandError(state, 'customer-not-waiting', { endReason: customer.departureCause });
+  }
+  const physical = Object.hasOwn(command, 'productIds');
+  if (physical) {
+    if (next.clock.paused) return commandError(state, 'business-paused');
+    const seat = next.seats.find((candidate) => candidate.id === command.seatId);
+    if (seat?.status !== 'occupied' || seat.customerId !== customer.id || command.orderId !== order.id
+      || !order.customerIds.includes(customer.id)) {
+      return commandError(state, 'target-changed');
+    }
+    const ids = command.productIds;
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length
+      || [...ids].some((id) => typeof id !== 'string' || !id)
+      || next.guestServings.some((entry) => ids.includes(entry?.productId))) {
+      return commandError(state, 'product-unavailable');
+    }
+  }
+  // 선반이 없는 모의 영업은 종전 단일 명령을 유지하고 실물 ID를 만들어 내지 않는다.
+  const productIds = command.productIds ?? [null];
+  const seasoning = physical ? command.seasoning ?? 'none' : command.seasoning;
+  const lines = order.lines.filter((line) => line.menuId === command.menuId
+    && seasoningMatches(line, seasoning));
+  if (remainingItems(lines) < productIds.length) return commandError(state, 'menu-mismatch');
+  const policy = menuPolicy(definition, command.menuId);
+  const quality = policy.qualityMode === 'none' ? null : command.quality;
+  if (policy.qualityMode === 'graded' && !Object.values(D1_QUALITY).includes(quality)) {
+    return commandError(state, 'invalid-quality');
+  }
+
+  const receipts = [];
+  let remaining = remainingItems(order.lines);
+  for (const productId of productIds) {
+    const line = lines.find((item) => item.servedQualities.length < item.quantity);
+    line.servedQualities.push(quality);
+    remaining -= 1;
+    next.metrics.servedItems += 1;
+    if (quality != null) next.metrics.quality[quality] += 1;
+    next.metrics.waitSampleTotalMs += Math.max(0, customer.patienceMs - customer.waitRemainingMs);
+    const endReason = quality === D1_QUALITY.FAIL ? 'fail-quality' : remaining === 0 ? 'completed' : null;
+    const receipt = serviceEvent(next, customer, endReason, {
+      eventId: command.eventId,
+      productId,
+      menuId: line.menuId,
+      seasoning: command.seasoning ?? line.seasoning,
+      quality,
+      remaining: endReason ? 0 : remaining,
+    });
+    // 무료 사라다를 포함해 수령한 사실만 손님의 기억과 화면 양쪽에서 읽는다.
+    next.guestServings.push(receipt);
+    receipts.push(receipt);
+    if (policy.saleLedger && definition.economy.menuPrices[line.menuId] > 0) {
+      ledgerEntry(next, {
+        id: productId ? `product-sale:${productId}` : `sale:${command.eventId}`,
+        type: 'sale',
+        amount: salePrice(definition, line.menuId, quality),
+        sequence: receipt.sequence,
+        productId,
+        orderId: order.id,
+        customerId: customer.id,
+        menuId: line.menuId,
+        quality,
+      });
+    }
+    if (endReason === 'fail-quality') {
+      failCustomers(next, definition, customer, endReason);
+      break;
+    }
+    if (endReason === 'completed') {
+      completeReceivedOrder(next, definition, customer, order);
+      spawnEligibleWaves(next, definition);
+      break;
+    }
+    order.status = D1_ORDER_STATUS.PARTIAL;
+    for (const customerId of order.customerIds ?? [customer.id]) {
+      const member = next.customers[customerId];
+      if (member?.phase !== D1_CUSTOMER_PHASE.WAITING) continue;
+      member.waitRemainingMs = Math.min(member.patienceMs, member.waitRemainingMs + policy.waitRecoveryMs);
+    }
+  }
+  const last = receipts.at(-1);
+  return {
+    state: next,
+    applied: true,
+    duplicate: false,
+    appliedProductIds: physical ? receipts.map((entry) => entry.productId) : [],
+    receipts,
+    partial: last.endReason === null,
+    completedOrder: last.endReason === 'completed',
+    left: last.endReason === 'fail-quality',
+    endReason: last.endReason,
+    remaining: last.remaining,
+  };
 }
 
 export function dispatchD1Command(state, definition, command) {
@@ -832,70 +983,7 @@ export function dispatchD1Command(state, definition, command) {
     return { state: next, applied: true, duplicate: false };
   }
   if (command.type === 'serve-item') {
-    const customer = next.customers[command.customerId];
-    const order = customer ? next.orders[customer.orderId] : null;
-    if (!customer || !order) return commandError(state, 'customer-not-found');
-    if (customer.phase !== D1_CUSTOMER_PHASE.WAITING) {
-      return commandError(state, 'customer-not-waiting');
-    }
-    if (remainingForMenu(order, command.menuId, command.seasoning) <= 0) {
-      return commandError(state, 'menu-mismatch');
-    }
-    const line = order.lines.find(
-      (item) => item.menuId === command.menuId
-        && seasoningMatches(item, command.seasoning)
-        && item.servedQualities.length < item.quantity,
-    );
-    const policy = menuPolicy(definition, command.menuId);
-    const quality = policy.qualityMode === 'none' ? null : command.quality;
-    if (policy.qualityMode === 'graded' && !Object.values(D1_QUALITY).includes(quality)) {
-      return commandError(state, 'invalid-quality');
-    }
-    line.servedQualities.push(quality);
-    // 무료 사라다도 판매 장부와 별개로 남긴다. 거절·중복 입력은 이 지점에 도달하지 않는다.
-    (next.guestServings ??= []).push({
-      customerId: customer.id, menuId: command.menuId,
-      seasoning: line.seasoning ?? null, quality,
-    });
-    order.status = D1_ORDER_STATUS.PARTIAL;
-    next.metrics.servedItems += 1;
-    if (quality != null) next.metrics.quality[quality] += 1;
-    next.metrics.waitSampleTotalMs += Math.max(0, customer.patienceMs - customer.waitRemainingMs);
-    if (policy.saleLedger && definition.economy.menuPrices[command.menuId] > 0) {
-      ledgerEntry(next, {
-        id: `sale:${command.eventId}`,
-        type: 'sale',
-        amount: salePrice(definition, command.menuId, quality),
-        orderId: order.id,
-        customerId: customer.id,
-        menuId: command.menuId,
-        quality,
-      });
-    }
-    if (quality === D1_QUALITY.FAIL) {
-      failCustomers(next, definition, customer, 'fail-quality');
-      return { state: next, applied: true, duplicate: false, left: true };
-    }
-    if (order.lines.every((item) => item.servedQualities.length === item.quantity)) {
-      completeReceivedOrder(next, definition, customer, order);
-      spawnEligibleWaves(next, definition);
-      return { state: next, applied: true, duplicate: false, completedOrder: true };
-    }
-    for (const customerId of order.customerIds ?? [customer.id]) {
-      const member = next.customers[customerId];
-      if (member?.phase !== D1_CUSTOMER_PHASE.WAITING) continue;
-      member.waitRemainingMs = Math.min(member.patienceMs, member.waitRemainingMs + policy.waitRecoveryMs);
-    }
-    return {
-      state: next,
-      applied: true,
-      duplicate: false,
-      partial: true,
-      remaining: order.lines.reduce(
-        (sum, item) => sum + item.quantity - item.servedQualities.length,
-        0,
-      ),
-    };
+    return serveItems(state, next, definition, command);
   }
   if (command.type === 'begin-cleanup') {
     const seat = next.seats.find((item) => item.id === command.seatId);
@@ -919,6 +1007,7 @@ export function dispatchD1Command(state, definition, command) {
       return commandError(state, 'invalid-disposed-count');
     }
     next.metrics.disposedPreparedItems = disposed;
+    next.encounters ??= [];
     next.phase = D1_DAY_PHASE.SETTLEMENT;
     next.settlement.summary = summarizeD1Settlement(next);
     return { state: next, applied: true, duplicate: false };
@@ -953,6 +1042,7 @@ export function summarizeD1Settlement(state) {
   return {
     dayId: state.dayId,
     completionId: state.settlement.completionId,
+    encounters: [...(state.encounters ?? [])],
     customers: {
       visited: state.metrics.visitedCustomers,
       lost: state.metrics.lostCustomers,
@@ -1010,6 +1100,29 @@ export function markD1BusinessDayComplete(state) {
   return { ...clone(state), phase: D1_DAY_PHASE.COMPLETE };
 }
 
+function validEncounters(state, definition) {
+  const { encounters, settlement } = state;
+  const saved = settlement?.summary?.encounters;
+  // 예전 영업에는 시간 구간별 기록이 없다. 방문 명단만으로 만남을 복원하지 않는다.
+  if (encounters === undefined) return saved === undefined;
+  if (!Array.isArray(encounters) || new Set(encounters).size !== encounters.length) return false;
+  if (settlement?.summary && (!Array.isArray(saved) || saved.length !== encounters.length
+    || encounters.some((pair, index) => pair !== saved[index]))) return false;
+  const visited = new Set();
+  for (const wave of definition.waves) {
+    for (const { id } of wave.customers) {
+      const key = storyGuestForCustomer(id)?.key;
+      if (key && state.customers?.[id]?.id === id) visited.add(key);
+    }
+  }
+  for (const pair of encounters) {
+    if (typeof pair !== 'string') return false;
+    const [a, b, extra] = pair.split(':');
+    if (extra !== undefined || !visited.has(a) || !visited.has(b) || a >= b) return false;
+  }
+  return true;
+}
+
 export function validateD1BusinessDayState(state, definition) {
   const errors = [];
   if (!state || typeof state !== 'object' || Array.isArray(state)) {
@@ -1019,6 +1132,7 @@ export function validateD1BusinessDayState(state, definition) {
   if (state.dayId !== definition.id) errors.push('D1 dayId가 정의와 다릅니다.');
   if (!Object.values(D1_DAY_PHASE).includes(state.phase)) errors.push('D1 phase가 올바르지 않습니다.');
   if (state.seats?.length !== definition.seatIds.length) errors.push('D1 좌석 수가 정의와 다릅니다.');
+  if (!validEncounters(state, definition)) errors.push('단골 만남 기록이 방문자 또는 정산과 일치하지 않습니다.');
   if (new Set(state.handledEventIds ?? []).size !== (state.handledEventIds ?? []).length) {
     errors.push('D1 처리 이벤트 ID가 중복됐습니다.');
   }

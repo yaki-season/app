@@ -1,0 +1,239 @@
+/* 도마와 왼쪽 재료함은 16:9 작업대의 중앙을 기준으로 맞춘다. */
+#labelLayer button.obj-label,
+.special-cuts button,
+.assembly-undo {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  font-family: inherit;
+}
+#labelLayer button.obj-label:focus-visible,
+.special-cuts button:focus-visible,
+.assembly-undo:focus-visible {
+  outline: 3px solid #ffefb3;
+  outline-offset: 2px;
+}
+.assembly-undo,
+.special-bins {
+  position: fixed;
+  z-index: 8;
+  color: #ffedc7;
+  font-size: clamp(13px, 1.1vw, 19px);
+  border: 1px solid #b08b60;
+  border-radius: 6px;
+  background: #352012;
+  box-shadow: 0 3px 0 #180e07, 0 5px 7px #170b0488;
+}
+.assembly-undo {
+  left: 54.3%;
+  top: min(69%, calc(50% + 10.4vw));
+  transform: translate(-50%, -50%);
+  padding: .42em 1em;
+}
+.assembly-undo:hover { background: #673b20; }
+.special-bins:not([hidden]) {
+  display: grid;
+  grid-template-rows: max-content 1fr;
+  gap: .45em;
+  left: 1.2%;
+  width: 36.8%;
+  top: calc(50% - 8.5vw);
+  height: 19.2vw;
+  padding: .45em;
+  box-sizing: border-box;
+  text-align: center;
+  background: repeating-linear-gradient(173deg, #371e1190 0 1px, transparent 2px 7px), linear-gradient(155deg, #56341d, #2b1a0c);
+  border-color: #815538;
+  box-shadow: inset 0 0 12px #140a03, 0 4px 8px #130a04aa;
+}
+.special-cuts {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: .38em;
+}
+.special-cuts button {
+  display: grid;
+  place-items: center;
+  grid-template-rows: 1fr auto;
+  min-height: 0;
+  padding: .3em;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 13px;
+  color: #ffe9c5;
+  background: radial-gradient(ellipse at center,#35221a,#120e0a);
+  border: 3px ridge #936942;
+  box-shadow: inset 0 2px 7px #130b04, 0 4px 6px #160b04;
+  font-size: inherit;
+  font-weight: 700;
+}
+.special-cuts img {
+  min-height: 0;
+  width: 100%;
+  max-height: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.special-cuts:where(:not(.is-pixel)) button:enabled:hover,
+.special-cuts button span {position:relative; padding:.25em .4em; background:#321d10; border:1px solid #ac7b47; border-radius:4px; word-break:keep-all}
+.special-cuts button[data-next] { border-color: #ffdf9b; }
+.special-cuts button[data-next] span {background:#ffd896;color:#40230e}
+.special-cuts:has(button:nth-child(5)) button {font-size:.88em}
+.special-cuts:not(.is-pixel):has(button:nth-child(5)) img {width:170%;object-fit:cover}
+/* 다섯 칸용 세로 그림과 일반 칸용 가로 그림을 각각 이름표 위 빈 공간에 맞춘다. */
+.special-cuts.is-pixel button {
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.special-cuts.is-pixel button span { max-width: 100%; box-sizing: border-box; line-height: 1.25; }
+.special-cuts.is-pixel img,
+.skewer-choice.is-pixel .skewer-sample img { image-rendering: pixelated; }
+.special-cuts button:not(:disabled):hover {border-color:#ffcf8b}
+.special-cuts button[data-next] span::before { content: '다음 · '; color: #7a3713; font-size: .85em; }
+.special-cuts button:disabled { cursor: default; opacity: .8; }
+
+.assembly-board.has-special { --choice-width: min(16.6vw, 30vh, 296px); }
+.has-special .skewer-label { gap: .35em; }
+.skewer-choice.is-special:not(.is-pixel) .skewer-sample img {
+  width: 90%;
+  height: 100%;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+}
+.skewer-choice.is-special .skewer-label span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#assemblyTareFill {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  width: 100%;
+  background: none;
+}
+#assemblyTareFill i { background: #694b35; }
+#assemblyTareFill i[data-painted] { background: #ffcb80; box-shadow: inset 0 -2px #ca772f; }
+
+@media (max-width: 1060px) {
+  .assembly-board.has-special { font-size: 12px; }
+  .special-cuts button { padding: .15em; font-size: 12px; }
+}
+
+/* 기본 통과 같은 작업대의 기준선. 16:9 화면 중앙에서 170px 위에 뒷면이 온다. */
+.special-bins.on-counter:not([hidden]) {
+  --depth: calc(305 / 1920 * 100vw);
+  --front: calc(47 / 1920 * 100vw);
+  display: block;
+  left: 0;
+  top: calc(50% - 170 / 1920 * 100vw);
+  width: calc(734 / 1920 * 100vw);
+  height: calc(var(--depth) + var(--front));
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+.counter-bins { position: relative; height: 100%; filter: drop-shadow(0 3px 2px #170b0480); }
+.counter-bins > :is(button,div) {
+  position: absolute;
+  top: 0;
+  height: calc(var(--depth) + var(--front));
+  border: 0;
+  padding: 0;
+  background: none;
+  /* 그림과 클릭 영역이 같은 꼭짓점을 사용한다. */
+  clip-path: polygon(var(--offset) 0, 100% 0, var(--rim) var(--depth), var(--rim) 100%, 0 100%, 0 var(--depth));
+  image-rendering: pixelated;
+}
+.counter-bins button {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+}
+.counter-bins button:disabled { cursor: default; }
+.counter-bins img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--rim);
+  height: calc(var(--depth) / .87);
+  clip-path: inset(0 0 calc(13% - 1px));
+  transform-origin: 0 87%;
+  pointer-events: none;
+}
+.counter-bins > :is(button,div)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--rim);
+  height: var(--front);
+  background: var(--face) left bottom / 100% calc(100% / .13) no-repeat;
+  pointer-events: none;
+}
+.counter-bins [data-zone="meat"] { --edge: #cf876a; --ink: #ffc1a0; }
+.counter-bins [data-zone="vegetable"] { --edge: #9dae76; --ink: #d7e9a6; }
+.counter-bins button span {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--rim) / 2);
+  top: calc(var(--depth) + var(--front) / 2);
+  transform: translate(-50%, -50%);
+  width: max-content;
+  padding: .2em .46em;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: #281a10f5;
+  box-shadow: 0 2px 4px #160b0466;
+  color: #fff2d3;
+  font-size: clamp(12px, 1vw, 17px);
+  font-weight: 700;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.counter-bins button:focus-visible span { outline: 3px solid #fff2bd; outline-offset: 1px; }
+.counter-bins button:enabled:hover img { filter: brightness(1.1); }
+.counter-bins button[data-next] span { background: #ffdf9b; color: #3c220e; border-color: #fff0c9; }
+.counter-bins button[data-next] span::before { content: '다음'; color: #854016; margin-right: .35em; font-size: .85em; }
+.counter-bins.is-narrow button span { font-size: clamp(10px, .86vw, 16px); padding-inline: .22em; }
+.counter-bins small {
+  position: absolute;
+  top: calc(390 / 1920 * 100vw);
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: .45em;
+  font-size: clamp(13px, .95vw, 17px);
+  font-weight: 700;
+  color: var(--ink);
+  text-shadow: 0 1px 2px #1b0c02;
+  white-space: nowrap;
+}
+.counter-bins small::before, .counter-bins small::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: var(--edge);
+}
+@media (max-width: 1160px) {
+  .counter-bins.is-narrow button[data-next] span::before {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: .15em .35em;
+    background: #ffdf9b;
+    border-radius: 4px 4px 0 0;
+    white-space: nowrap;
+  }
+}

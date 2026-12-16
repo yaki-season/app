@@ -5,9 +5,22 @@ export const GRILL_FACE_COPY = Object.freeze({
 
 export function grillCraftCopy(view) {
   if (view.flipping) return { tone: 'turning', action: '뒤집는 중', ready: false };
-  const worst = [view.frontDoneness, view.backDoneness];
+  const worst = [view.frontDoneness, view.backDoneness, view.firstPass?.front, view.firstPass?.back, view.doneness];
   const ready = view.nextAction === 'retrieve';
-  if (worst.includes('burnt')) return { tone: 'burnt', action: ready ? '탄 면이 있어요 · 꺼내기' : '탄 면 주의 · 뒤집기', ready };
+  if (view.nextAction === 'drain') {
+    const tone = worst.includes('burnt') ? 'burnt' : worst.includes('over') ? 'over' : 'perfect';
+    return { tone, action: '들어서 기름 빼기', ready };
+  }
+  if (view.crisping && !ready) return { tone: 'under', action: '바삭하게 굽는 중', ready };
+  if (view.contactNumber && !ready) {
+    const tone = worst.includes('burnt') ? 'burnt' : view.doneness;
+    const prompt = view.doneness === 'under' ? '익히는 중' : '뒤집기';
+    return { tone, action: `${view.contactNumber}/4 · ${prompt}`, ready };
+  }
+  if (worst.includes('burnt')) {
+    const action = ready ? '탄 면이 있어요 · 꺼내기' : view.doneness === 'under' ? '반대 면 탐 · 익히는 중' : '탄 면 주의 · 뒤집기';
+    return { tone: 'burnt', action, ready };
+  }
   if (view.doneness === 'over') return { tone: 'over', action: ready ? '더 타기 전에 꺼내기' : '과다 · 뒤집기', ready };
   if (ready) return { tone: worst.includes('over') ? 'over' : 'perfect', action: worst.includes('over') ? '한 면 과다 · 꺼내기' : '양면 노릇 · 꺼내기', ready };
   if (view.doneness === 'perfect') return { tone: 'perfect', action: '노릇 · 뒤집기', ready };

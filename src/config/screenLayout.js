@@ -101,6 +101,22 @@ function productionGrillObjects() {
   );
 }
 
+// 조립대 두 원본의 1920×1080 좌표. [뒤 왼쪽, 뒤 오른쪽, 앞 왼쪽, 앞 오른쪽].
+// 용기 사이 투명한 선을 따라 나누고 고기와 채소 사이에는 별도 틈을 둔다.
+const ASSEMBLY_BINS = {
+  binTorikawa: { center: 0.08, color: 0xf1b39a, source: [538, 734, 500, 722], target: [100, 314, 18, 255] },
+  binChicken: { center: 0.20, color: 0xd98a5f, source: [102, 329.5, 18, 275], target: [318, 517, 260, 480] },
+  binLeek: { center: 0.32, color: 0x8fc06a, source: [329.5, 538, 275, 500], target: [540, 730, 505, 720] },
+};
+
+function assemblyBinObjects() {
+  return Object.fromEntries(Object.entries(ASSEMBLY_BINS).map(([key, bin]) => {
+    // rect 중심은 표찰과 조작 기준점이다. 실제 판정은 용기 사선을 따른다.
+    const rect = { x: bin.center - 0.05, y: 0.35, width: 0.10, height: 0.30 };
+    return [key, { rect, hitRect: rect, bin, layer: 'interactive', color: bin.color, kind: 'hotspot' }];
+  }));
+}
+
 // 더미 오브젝트 레지스트리: key → { rect(정규화 top-left), layer, color, kind }.
 // productionRenderer가 한 번 만들어두고 화면별로 visible 토글한다(단일 렌더러, §33).
 export const OBJECTS = {
@@ -131,10 +147,11 @@ export const OBJECTS = {
   assemblyBg: { kind: 'image', full: true, layer: 'background', order: 0, stableAssetId: COOKING_ART.assemblyBackground, opaque: true },
 
   // 조립 화면. 재료통·지그 입력은 투명 핫스팟이고 실제 꼬치/재료는 승인 GLB overlay가 맡는다.
-  workbench: { kind: 'image', full: true, layer: 'fixture', order: 1, stableAssetId: COOKING_ART.assemblyStation, opaque: false },
-  binChicken: { rect: { x: 0.03, y: 0.38, width: 0.135, height: 0.34 }, hitRect: { x: 0.025, y: 0.36, width: 0.15, height: 0.38 }, layer: 'interactive', color: 0xd98a5f, kind: 'hotspot' },
-  binLeek: { rect: { x: 0.165, y: 0.38, width: 0.11, height: 0.34 }, hitRect: { x: 0.155, y: 0.36, width: 0.13, height: 0.38 }, layer: 'interactive', color: 0x8fc06a, kind: 'hotspot' },
-  binTorikawa: { rect: { x: 0.28, y: 0.38, width: 0.10, height: 0.34 }, hitRect: { x: 0.275, y: 0.36, width: 0.115, height: 0.38 }, layer: 'interactive', color: 0xf1b39a, kind: 'hotspot' },
+  workbench: {
+    kind: 'image', full: true, layer: 'fixture', order: 1, stableAssetId: COOKING_ART.assemblyStation,
+    opaque: false, bins: Object.values(ASSEMBLY_BINS),
+  },
+  ...assemblyBinObjects(),
   jigSkewer: { rect: { x: 0.39, y: 0.40, width: 0.305, height: 0.31 }, hitRect: { x: 0.38, y: 0.38, width: 0.325, height: 0.35 }, layer: 'interactive', color: 0xc9a86a, kind: 'hotspot' },
   ...createD1AssemblyObjects(),
 

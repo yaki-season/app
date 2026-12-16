@@ -8,6 +8,8 @@ export {
   assertD4CampaignDefinition,
   assertEarlyCampaignDefinition,
   beginBusinessDay,
+  businessRunId,
+  continueEvenings,
   claimCampaignGrillSlots,
   completeBusinessDay,
   completePrologue,

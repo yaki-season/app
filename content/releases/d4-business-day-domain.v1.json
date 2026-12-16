@@ -1,5 +1,6 @@
 {
   "id": "d4",
+  "totals": { "customers": 8, "orders": 8, "items": 19 },
   "nextNodeId": "d5",
   "sessionTargetMs": 420000,
   "arrivalPolicy": {

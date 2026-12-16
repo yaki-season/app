@@ -33,6 +33,25 @@ export function evaluateHighballQuality({
   return allGood ? 'Good' : 'OK';
 }
 
+// 이미 따른 양을 뺄 수 없으므로, 양·비율 조건을 동시에 만족하는 가장 작은 잔부터 확인한다.
+// 예를 들어 탄산수를 먼저 많이 따른 잔에는 목표치 1을 넘겨 위스키를 보충할 수도 있다.
+export function highballAdjustment(whiskey, soda, config = HIGHBALL_DEFAULT_CONFIG) {
+  const expectedQuality = evaluateHighballQuality({ whiskeyUnits: whiskey, sodaUnits: soda, config });
+  for (const grade of ['Perfect', 'Good']) {
+    if (expectedQuality === grade) break;
+    const [wMin, wMax] = config['whiskey' + grade];
+    const [sMin, sMax] = config['soda' + grade];
+    const [rMin, rMax] = config['ratio' + grade];
+    const needW = Math.max(whiskey, wMin, Math.max(soda, sMin) / rMax);
+    const needS = Math.max(soda, sMin, needW * rMin);
+    if (needW > wMax || needS > sMax || needW + needS >= config.overflowThresholdUnits) continue;
+    return { expectedQuality, add: whiskey < needW ? 'whiskey' : 'soda' };
+  }
+  // 이미 한 재료가 너무 많아도 레몬을 얹을 최소량까지는 다른 재료를 더 따라야 한다.
+  if (!expectedQuality) return { expectedQuality, add: soda < whiskey * config.ratioPerfect[0] ? 'soda' : 'whiskey' };
+  return { expectedQuality, add: null };
+}
+
 export function createHighballStation({
   config = HIGHBALL_DEFAULT_CONFIG,
   snapshot = null,
@@ -217,6 +236,8 @@ export function createHighballStation({
         && totalUnits >= (config.minimumTotalUnits ?? 2)
         && !activeLiquid
         && !overflow,
+      adjustment: iceAdded && !overflow && !overflowAccepted && !readyDrink && totalUnits > 0
+        ? highballAdjustment(whiskeyUnits, sodaUnits, config) : null,
       // 완성 잔의 품질. 픽업대에 올리기 전 UI가 무엇이 완성됐는지 보여줄 때 쓴다.
       readyQuality: readyDrink?.quality ?? null,
       canPickUp: readyDrink !== null,

@@ -1,0 +1,14 @@
+{
+  "id": "business-day-unlocks",
+  "schemaVersion": 1,
+  "displayKey": "campaign.business-day-unlocks",
+  "active": true,
+  "days": [
+    { "id": "d1", "skewers": ["negima"], "otherMenus": ["beer"], "assemblySeasonings": ["salt"], "partyOrders": 2 },
+    { "id": "d2", "skewers": ["momo"], "partyOrders": 1 },
+    { "id": "d3", "assemblySeasonings": ["tare"], "partyOrders": 1 },
+    { "id": "d4", "otherMenus": ["cabbage-salad", "highball"], "partyOrders": 2 },
+    { "id": "d5", "skewers": ["kawa"], "partyOrders": 2 },
+    { "id": "d6", "partyOrders": 2 }
+  ]
+}

@@ -83,6 +83,12 @@ describe('스키마 위반 거부 (Ajv)', () => {
     expect(validateContent(drifted, SCHEMAS).valid).toBe(false);
   });
 
+  it('초반 캠페인의 메뉴 목록이 실제 해금일과 다르면 거부한다', () => {
+    const bundle = loadBundle();
+    bundle.days[0].availableMenuIds.push('momo');
+    expect(validateContent(bundle, SCHEMAS).errors.join()).toMatch(/해금 메뉴/);
+  });
+
   it('범위를 벗어난 인내심을 거부한다', () => {
     const b = loadBundle();
     b.customers[0].patienceSec = 9999; // max 300 초과

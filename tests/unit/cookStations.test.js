@@ -95,12 +95,16 @@ describe('createCookStations', () => {
     expect(cook.clickSlot(0, 17_300)).toMatchObject({ ok: true, retrieved: true, menuId: 'momo' });
   });
 
-  it('진행 중인 조립에서는 레시피를 바꾸지 못하고 저장 복구 뒤에도 메뉴를 보존한다', () => {
+  it('모모의 첫 닭다리살은 네기마에도 쓸 수 있고, 두 조각부터는 모모로 저장 복구한다', () => {
     const source = createD1CookStations();
     source.selectRecipe('momo');
     source.clickIngredient('chicken');
+    expect(source.selectRecipe('negima').ok).toBe(true);
+    expect(source.assemblyIndex()).toBe(1);
+    expect(source.selectRecipe('momo').ok).toBe(true);
+    source.clickIngredient('chicken');
     expect(source.selectRecipe('negima')).toEqual({ ok: false, reason: 'assembly-in-progress' });
-    MOMO.slice(1).forEach((ingredient) => source.clickIngredient(ingredient));
+    MOMO.slice(2).forEach((ingredient) => source.clickIngredient(ingredient));
     source.transferAssembly();
     source.placeToGrill(1_000, 'momo');
     const saved = source.snapshot(3_000);
@@ -603,4 +607,23 @@ describe('createCookStations', () => {
       tarePrepared: true,
     });
   });
+});
+
+it('잠긴 메뉴와 타레 재고는 복원하거나 다른 꼬치로 대체하지 않는다', () => {
+  const source = createD1CookStations();
+  source.debugFillAssembly('negima', 'tare');
+  source.placeToGrill(0, 'negima', 'tare');
+  source.debugFillAssembly('momo');
+  source.debugFillAssembly('negima');
+  source.selectRecipe('momo');
+  const target = createD1CookStations({ recipes: { negima: ['chicken'] }, tareAvailable: false });
+  expect(target.restore(source.snapshot(100), 200).ok).toBe(true);
+  expect(target.selectedMenuId()).toBe('negima');
+  expect(target.waitingItems()).toEqual(['negima']);
+  expect(target.slotViews(200)[0].status).toBe('empty');
+  expect(target.debugFillAssembly('negima', 'tare')).toBe(false);
+  expect(target.selectRecipe('momo').ok).toBe(false);
+  target.clickIngredient('chicken');
+  expect(target.selectAssemblySeasoning('tare').ok).toBe(false);
+  expect(target.brushAssemblyTare(1).ok).toBe(false);
 });

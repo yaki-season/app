@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RAW_SKEWER_IMAGES } from '../config/skewerCatalog.js';
 import { tareCoatMultiplier } from './grillShaderParams.js';
 import { runtimeAssetUrl } from '../assets/runtimeAssetResolver.js';
 
@@ -8,7 +9,7 @@ const WHITE_TINT = new THREE.Color(0xffffff);
 const TARE_TINT = new THREE.Color().setRGB(...tareCoatMultiplier(), THREE.LinearSRGBColorSpace);
 
 export const D2_MOMO_RUNTIME_URLS = Object.freeze({
-  raw: '/assets/campaign/d2/spr-momo-grill-raw-r1-b1.png',
+  raw: RAW_SKEWER_IMAGES.momo,
   cooking: '/assets/campaign/d2/spr-momo-grill-cooking-r1-b1.png',
   proper: '/assets/campaign/d2/spr-momo-grill-proper-r1-b1.png',
   overcooked: '/assets/campaign/d2/spr-momo-grill-overcooked-r1-b1.png',

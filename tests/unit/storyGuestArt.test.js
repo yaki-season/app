@@ -9,7 +9,7 @@ describe('실제 인물에 결선하는 승인 아트', () => {
   it('D6 아홉 손님이 중복 없는 인물과 음식 동작을 사용한다', () => {
     const art = createStoryGuestArt(assets());
     const guests = ['OFFICE-1','SOLO-2','OFFICE-3','SOLO-4','OFFICE-5','SOLO-6','OFFICE-7','SOLO-8','OFFICE-9'];
-    const variants = ['a','e','d','akane','c','naoko','b','shun','daichi'];
+    const variants = ['a','e','c','akane','d','naoko','b','shun','daichi'];
     guests.forEach((id,i) => {
       for(const state of states) {
         const frame = art.resolve({customerId:`D6-${id}`,servedNegima:state==='eating-negima',servedBeer:state==='drinking-beer'});
