@@ -125,14 +125,30 @@ test('츠키오카 접수→시작 2칸에서 두 꼬치를 독립적으로 조�
 
   // 조립: 첫 주문 네기마 2개를 실제 화면 클릭으로 조립하고, 완성 꼬치를 명시적으로 옮긴다.
   await goScreen(page, 'SCR-SVC-ASSEMBLY');
+  await expect(page.getByTestId('assembly-recipe-picker')).toBeHidden();
+  await expect(page.getByTestId('label-binTorikawa')).toBeHidden();
+  expect(await D(page, 'screenPosOf', 'binTorikawa')).toBeNull();
+  const viewport = page.viewportSize();
+  const chicken = { label: page.getByTestId('label-binChicken'), name: '닭다리살', x: .20 };
+  const leek = { label: page.getByTestId('label-binLeek'), name: '대파', x: .32 };
+  await expect(chicken.label).toBeVisible();
+  await expect(leek.label).toBeVisible();
+  // 장식 꼬치통, 고기와 채소 사이의 틈, 순서가 틀린 대파.
+  await page.mouse.click(viewport.width * .08, viewport.height * .5);
+  await page.mouse.click(viewport.width * (chicken.x + leek.x) / 2, viewport.height * .635);
+  await page.mouse.click(viewport.width * leek.x, viewport.height * .5);
+  expect(await D(page, 'cookAssemblyIndex')).toBe(0);
   for (let batch = 0; batch < 2; batch += 1) {
-    for (const [step, k] of ['binChicken', 'binLeek', 'binChicken', 'binLeek', 'binChicken'].entries()) {
-      await clickObj(page, k);
-      await expect.poll(async () => {
-        const index = await D(page, 'cookAssemblyIndex');
-        if (index !== step + 1) await clickObj(page, k);
-        return D(page, 'cookAssemblyIndex');
-      }).toBe(step + 1);
+    for (const [step, { label, name, x }] of [chicken, leek, chicken, leek, chicken].entries()) {
+      // 첫 꼬치는 재료 그림을, 두 번째는 실제로 표시된 이름표 중앙을 누른다.
+      if (batch === 0) {
+        await expect(page.locator('#labelLayer [data-next="true"]')).toHaveText([name]);
+        await page.mouse.click(viewport.width * x, viewport.height * .5);
+      } else {
+        const box = await label.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      }
+      await expect.poll(() => D(page, 'cookAssemblyIndex')).toBe(step + 1);
       await page.waitForTimeout(350);
     }
     expect(await D(page, 'cookWaiting')).toBe(batch);
@@ -163,7 +179,6 @@ test('츠키오카 접수→시작 2칸에서 두 꼬치를 독립적으로 조�
   // 시작 두 slot rect/hit target과 finished tray 계약은 FHD/720 두 Playwright project에서 같다.
   const contract = await D(page, 'grillContract');
   expect(contract.slots).toHaveLength(2);
-  const viewport = page.viewportSize();
   for (const slot of contract.slots) {
     const hitRect = slot.hitRect ?? slot.rect;
     expect(hitRect.width * viewport.width).toBeGreaterThanOrEqual(44);
@@ -202,15 +217,17 @@ test('츠키오카 접수→시작 2칸에서 두 꼬치를 독립적으로 조�
   await expect(page.getByTestId('grill-feedback-0')).toContainText('앞면');
   await expect.poll(() => D(page, 'cookSlots').then((slots) => slots.map(({ status }) => status)))
     .toEqual(['back', 'front']);
-  await page.waitForTimeout(350);
-  const backQuaternion = await page.evaluate(() => (
-    window.__d1GameDebug.renderer.objectMesh.pgSlot0.quaternion.toArray()
-  ));
-  const quaternionDot = Math.abs(frontQuaternion.reduce(
-    (sum, component, index) => sum + component * backQuaternion[index],
-    0,
-  ));
-  expect(quaternionDot).toBeLessThan(0.05);
+  // 뒤집기 300ms 후 cookSlots 조회로 뒷면이 확정돼도 메시 회전은 렌더 프레임에서 갱신된다.
+  const checkFrom = await page.evaluate(() => performance.now() + 350);
+  await page.waitForFunction(({ frontQuaternion, checkFrom }) => {
+    if (performance.now() < checkFrom) return false;
+    const backQuaternion = window.__d1GameDebug.renderer.objectMesh.pgSlot0.quaternion.toArray();
+    const quaternionDot = Math.abs(frontQuaternion.reduce(
+      (sum, component, index) => sum + component * backQuaternion[index],
+      0,
+    ));
+    return quaternionDot < 0.05;
+  }, { frontQuaternion, checkFrom }, { polling: 'raf', timeout: 1500 });
   await clickObj(page, 'pgSlot1');
   await expect.poll(() => D(page, 'cookSlots').then((slots) => slots.map(({ status }) => status)))
     .toEqual(['back', 'back']);
@@ -220,7 +237,9 @@ test('츠키오카 접수→시작 2칸에서 두 꼬치를 독립적으로 조�
     if (actions.some((action) => action !== 'retrieve')) await D(page, 'cookElapse', 1);
     return D(page, 'cookSlots').then((slots) => slots.map(({ nextAction }) => nextAction));
   }).toEqual(['retrieve', 'retrieve']);
+  await expect(page.getByTestId('grill-nav-slot-0')).toContainText('회수');
   await clickObj(page, 'pgSlot0');
+  await expect(page.getByTestId('grill-nav-slot-0')).toContainText('빈칸');
   await expect.poll(() => D(page, 'cookSlots').then((slots) => slots.map(({ status }) => status)))
     .toEqual(['empty', 'back']);
   await expect.poll(() => D(page, 'dockItems').then((d) => d.filter((x) => x.menu === '네기마').length)).toBe(1);
@@ -242,8 +261,15 @@ test('츠키오카 접수→시작 2칸에서 두 꼬치를 독립적으로 조�
   await page.getByTestId('drink-finish').click();
   await expect.poll(() => D(page, 'dockItems').then((d) => d.filter((x) => x.menu === '생맥주').length)).toBe(1);
 
-  // 서빙: 먼저 준비된 네기마부터 실제 카드→손님→수량 버튼을 따라 제공한다.
-  await goScreen(page, 'SCR-SVC-CUSTOMERS');
+  // 주문서로 돌아갈 때는 손님만 찾는다. 접수된 안내를 다시 눌러도 음식이 나가면 안 된다.
+  const ticket = page.getByTestId('order-hud').getByRole('button', { name: /츠키오카/ });
+  await expect(ticket).toContainText('준비 2');
+  await ticket.click();
+  await expect(page.getByTestId(`serve-target-${tsukiokaSeat}`)).toBeFocused();
+  await expect.poll(() => D(page, 'isTransitioning')).toBe(false);
+  await page.locator('.dock-card').filter({ hasText: '생맥주' }).first().click();
+  await page.getByTestId(`bubble-${tsukiokaSeat}`).click();
+  expect(await D(page, 'dockItems')).toHaveLength(3);
   for (let i = 0; i < 2; i += 1) {
     const negimaCard = page.locator('.dock-card').filter({ hasText: '네기마' }).first();
     await negimaCard.click();

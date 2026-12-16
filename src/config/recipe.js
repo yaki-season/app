@@ -1,3 +1,4 @@
+import { SPECIALS } from './specials.js';
 // 레시피와 조리 임계값의 단일 정의 위치 (GPL-001 §상세요구사항 3, 9 / 비기능요구사항 4)
 // 화면·상태 로직 어디에서도 이 값을 다시 정의하지 않는다.
 
@@ -34,6 +35,7 @@ export const EARLY_CAMPAIGN_RECIPES = Object.freeze({
   negima: RECIPE,
   momo: MOMO_RECIPE,
   kawa: KAWA_RECIPE,
+  ...Object.fromEntries(Object.values(SPECIALS).map(item => [item.id, item.recipe])),
 });
 
 // 면별 조리 판정 (GPL-001 §상세요구사항 9)

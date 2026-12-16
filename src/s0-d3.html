@@ -9,12 +9,14 @@
 <link rel="apple-touch-icon" href="/yaki-season-icon-r3-512.png">
 <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="./s0-d3.css">
+  <link rel="stylesheet" href="./render/eveningPrep.css">
+  <link rel="stylesheet" href="./render/relationshipBook.css">
   <link rel="stylesheet" href="./presentation/page-entry.css">
 </head>
 <body data-entry-state="loading">
   <section id="entry-status" class="entry-status" role="status">
-    <h1>가게 문을 준비하고 있어요</h1>
-    <p>이야기와 장면을 불러옵니다.</p>
+    <h1>가게 문을 열고 있어요</h1>
+    <p>잠시만 기다려 주세요.</p>
     <nav class="entry-recovery" hidden><a href="">다시 시도</a><a href="./public-shell.html">시작 화면으로</a></nav>
   </section>
   <main id="scenario-app" class="scenario-app" data-testid="scenario-app">
@@ -43,7 +45,7 @@
   </main>
   <dialog id="scenario-menu-dialog" aria-labelledby="scenario-menu-title">
     <h2 id="scenario-menu-title">잠깐 쉬어가기</h2>
-    <p>이야기는 Enter 또는 Space로 넘길 수 있습니다.<br>시작 화면으로 돌아가면 현재 장면은 처음부터 다시 읽게 됩니다. 저장된 영업은 유지됩니다.</p>
+    <p>Enter나 Space를 누르면 다음 대사로 넘어갑니다.<br>시작 화면으로 돌아가면 이 장면을 처음부터 다시 읽습니다. 영업 기록은 그대로 남습니다.</p>
     <div class="scenario-menu-actions"><a href="./public-shell.html">시작 화면으로</a><button id="scenario-menu-close" type="button" autofocus>이야기 계속 읽기</button></div>
   </dialog>
   <noscript>이야기를 표시하려면 브라우저의 JavaScript를 켜 주세요.</noscript>

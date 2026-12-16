@@ -7,22 +7,11 @@
 // 따르기 목표는 drinkStation의 DRINK가 정본이고 이 모듈은 읽어서 문장으로 바꾸기만 한다.
 
 import { COOK_THRESHOLDS_SEC, DONENESS, EARLY_CAMPAIGN_RECIPES } from '../config/recipe.js';
+import { INGREDIENT_LABEL, MENU_LABEL } from '../config/skewerCatalog.js';
+import { specialFor, specialFlavor } from '../config/specials.js';
 import { DRINK } from './drinkStation.js';
 
-export const INGREDIENT_LABEL = Object.freeze({
-  chicken: '닭다리살',
-  leek: '대파',
-  foldedChickenSkin: '접은 닭껍질',
-});
-
-export const MENU_LABEL = Object.freeze({
-  negima: '네기마',
-  momo: '모모',
-  kawa: '토리카와',
-  beer: '생맥주',
-  highball: '하이볼',
-  'cabbage-salad': '양배추 사라다',
-});
+export { INGREDIENT_LABEL, MENU_LABEL };
 
 const round1 = (value) => Number(value.toFixed(1));
 
@@ -32,8 +21,8 @@ function grillLines(thresholds) {
   const over = round1(thresholds[DONENESS.OVER]);
   const burnt = round1(thresholds[DONENESS.BURNT]);
   return [
-    `한 면당 ${perfect}~${over}초가 적정입니다. 양면 모두 구워야 완성됩니다.`,
-    `${over}초를 넘기면 과다, ${burnt}초를 넘기면 탑니다.`,
+    `한 면당 ${perfect}~${over}초가 적당해요. 양쪽을 모두 구워 주세요.`,
+    `한 면을 ${over}초 넘게 구우면 너무 익어요. ${burnt}초를 넘기면 탑니다.`,
   ];
 }
 
@@ -41,8 +30,8 @@ function grillLines(thresholds) {
 function tareLines(menuId) {
   const label = MENU_LABEL[menuId] ?? menuId;
   return [
-    `타레를 바르면 타레 ${label}가 됩니다. 바르지 않으면 소금 ${label}입니다.`,
-    '타레는 조립을 마친 뒤 조립대의 소스통을 선택해 꼬치 위를 좌우로 한 번 고르게 칠한 다음 그릴 재고로 보냅니다.',
+    `소스를 바르면 타레 ${label}, 그대로 옮기면 소금 ${label}예요.`,
+    '재료를 다 끼우면 조립대에서 소스통을 고르세요. 빈 곳에 고루 덧칠한 뒤 그릴로 보내세요.',
   ];
 }
 
@@ -56,7 +45,7 @@ function skewerEntry(menuId, recipe, thresholds, tareAvailable = false) {
     steps,
     lines: [
       uniform
-        ? `${steps[0]} ${steps.length}조각을 차례로 끼웁니다.`
+        ? `${steps[0]} ${steps.length}조각을 차례로 끼우세요.`
         : `끼우는 순서 · ${steps.join(' → ')}`,
       ...(tareAvailable ? tareLines(menuId) : []),
       ...grillLines(thresholds),
@@ -64,15 +53,16 @@ function skewerEntry(menuId, recipe, thresholds, tareAvailable = false) {
   };
 }
 
-function kawaEntry(recipe) {
+function kawaEntry(recipe, thresholds) {
   return {
     menuId: 'kawa',
     label: MENU_LABEL.kawa,
     steps: recipe.map(() => INGREDIENT_LABEL.foldedChickenSkin),
     lines: [
-      '접은 닭껍질 5조각을 빈 자리부터 차례로 끼웁니다.',
+      '접은 닭껍질 5조각을 빈 곳부터 차례로 끼우세요.',
       ...tareLines('kawa'),
-      '소금은 양면을 구운 뒤 회수합니다. 닭껍질은 모모보다 빨리 타므로 색을 더 자주 살피세요.',
+      ...(thresholds ? [grillLines(thresholds)[0]] : []),
+      '기름이 떨어져 불꽃이 올라오면 약불로 줄여 보세요.',
     ],
   };
 }
@@ -85,9 +75,9 @@ function beerEntry(drink) {
     label: MENU_LABEL.beer,
     steps: ['빈 잔', '맥주', '거품'],
     lines: [
-      '빈 잔을 노즐 아래에 놓고 레버를 내려 맥주를, 올려 거품을 받습니다.',
+      '노즐 아래에 빈 잔을 놓으세요. 레버를 내리면 맥주가, 올리면 거품이 나와요.',
       `맥주 ${beerLow}~${beerHigh}초(목표 ${drink.beerTargetSec.toFixed(1)}) · 거품 ${foamLow}~${foamHigh}초(목표 ${drink.foamTargetSec.toFixed(1)})`,
-      `합쳐서 ${drink.totalCap}초를 넘기면 넘칩니다.`,
+      `맥주와 거품을 합쳐 ${drink.totalCap}초 넘게 따르면 잔이 넘쳐요.`,
     ],
   };
 }
@@ -98,9 +88,9 @@ function highballEntry() {
     label: MENU_LABEL.highball,
     steps: ['빈 잔', '얼음', '위스키', '탄산수', '레몬'],
     lines: [
-      '빈 잔에 얼음을 넣고 위스키와 탄산수를 병을 눌러 직접 따릅니다.',
-      '위스키 1 : 탄산수 3의 비율을 맞춘 뒤 레몬을 올리고, 완성된 잔을 눌러 픽업대에 놓습니다.',
-      '넘치면 낮은 품질로 마무리하거나 다시 만들 수 있습니다. 한 재료만 넣고 넘쳤다면 다시 만들어야 합니다.',
+      '빈 잔에 얼음을 넣고 위스키 병과 탄산수 병을 차례로 눌러 따르세요.',
+      '위스키 1 : 탄산수 3으로 맞춘 뒤 레몬을 올리세요. 완성한 잔을 누르면 픽업대로 옮겨요.',
+      '잔이 넘치면 실패 등급으로 마치거나 다시 만들 수 있어요. 한 가지만 따르다 넘쳤다면 다시 만드세요.',
     ],
   };
 }
@@ -111,10 +101,10 @@ function cabbageSaladEntry() {
     label: MENU_LABEL['cabbage-salad'],
     steps: ['접시', '양배추 사라다'],
     lines: [
-      '사이드 메뉴 스테이션에서 사라다 카드를 2.5초 동안 누릅니다.',
-      '한 번 완성할 때 한 접시가 공용 준비 목록에 추가됩니다.',
-      '손을 떼거나 카드 밖으로 벗어나면 담기가 취소됩니다.',
-      '사라다는 무료지만 주문 수량만큼 반드시 제공해야 합니다.',
+      '사이드 메뉴에서 사라다 카드를 2.5초 동안 누르세요.',
+      '한 번에 한 접시씩 서빙대에 올라가요.',
+      '손을 떼거나 카드 밖으로 움직이면 담기가 취소돼요.',
+      '사라다는 무료예요. 주문한 수량만큼 꼭 내주세요.',
     ],
   };
 }
@@ -123,6 +113,7 @@ export function recipeBookEntries({
   menuIds = ['negima', 'momo', 'beer'],
   recipes = EARLY_CAMPAIGN_RECIPES,
   thresholds = COOK_THRESHOLDS_SEC,
+  kawaThresholds,
   drink = DRINK,
   tareAvailable = false,
 } = {}) {
@@ -132,7 +123,20 @@ export function recipeBookEntries({
       if (menuId === 'highball') return highballEntry();
       if (menuId === 'cabbage-salad') return cabbageSaladEntry();
       const recipe = recipes[menuId];
-      if (menuId === 'kawa' && recipe) return kawaEntry(recipe);
+      const item = specialFor(menuId);
+      if (item) {
+        const cut = item.action === 'shape' ? '반죽을 한 덩이로 빚으세요.'
+          : item.action === 'orient' ? '날개 방향을 맞춰 꽂으세요.'
+          : '끼우는 순서 · ' + item.labels.join(' → ');
+        const instructions = item.id === 'seseri'
+          ? ['4초씩 세 번 뒤집고, 마지막 면을 4초 더 구워 꺼내세요.']
+          : grillLines(item.thresholds);
+        if (item.id === 'bonjiri') instructions.push('양면이 익었을 때 기름을 털고 1~3초 안에 꺼내세요.');
+        return { menuId, label: item.name, steps: item.labels, lines: [cut,
+          '양념 · ' + specialFlavor(item), ...instructions,
+          ...(item.finish ? ['마무리 · ' + item.finish] : [])] };
+      }
+      if (menuId === 'kawa' && recipe) return kawaEntry(recipe, kawaThresholds);
       return recipe ? skewerEntry(menuId, recipe, thresholds, tareAvailable) : null;
     })
     .filter(Boolean);

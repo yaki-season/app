@@ -10,6 +10,11 @@ async function begin(page) {
   await ready(page);
 }
 
+async function enterBusiness(page) {
+  await page.getByTestId('market-start-business').click();
+  await page.waitForURL(url => url.pathname.endsWith('/d1-game.html'), { waitUntil: 'commit' });
+}
+
 async function market(page) {
   await begin(page);
   await page.getByRole('button', { name:'열쇠를 집는다' }).click();
@@ -95,7 +100,7 @@ test('영업 아트가 늦으면 첫 프레임 전까지 시계와 저장을 그
   let release; const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/spr-assembly-tray-negima-r1-b1.png', async route => { await gate; await route.continue(); });
   try {
-    await page.getByTestId('market-start-business').click();
+    await enterBusiness(page);
     await expect.poll(async () => Boolean(await D(page, 'businessView'))).toBe(true);
     await expect(page.locator('body')).toHaveAttribute('data-entry-state', 'loading');
     await expect(page.getByTestId('scene-canvas')).toBeHidden();
@@ -120,7 +125,7 @@ test('설정이 이야기·영업으로 이어지고 이미지 준비 후의 실
   await market(page);
   await expect(page.locator('body')).toHaveAttribute('data-reduced-motion', 'true');
   await expect(page.locator('body')).toHaveAttribute('data-high-contrast', 'true');
-  await page.getByTestId('market-start-business').click(); await ready(page);
+  await enterBusiness(page); await ready(page);
   await expect(page.locator('body')).toHaveAttribute('data-reduced-motion', 'true');
   await expect(page.locator('body')).toHaveAttribute('data-high-contrast', 'true');
   for (const id of ['recipe-book-toggle', 'business-phase']) {
@@ -137,7 +142,7 @@ test('설정이 이야기·영업으로 이어지고 이미지 준비 후의 실
 
 test('실제로 올린 꼬치를 불러올 때 로딩 시간만큼 더 익거나 기존 저장이 덮어써지지 않는다', async ({ page }) => {
   await market(page);
-  await page.getByTestId('market-start-business').click(); await ready(page);
+  await enterBusiness(page); await ready(page);
   await page.getByTestId('quicknav-SCR-SVC-ASSEMBLY').click();
   await expect.poll(() => D(page, 'isTransitioning')).toBe(false);
   for (const key of ['binChicken', 'binLeek', 'binChicken', 'binLeek', 'binChicken', 'jigSkewer']) {

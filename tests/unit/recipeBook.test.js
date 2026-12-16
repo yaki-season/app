@@ -19,7 +19,7 @@ describe('비법노트', () => {
   });
 
   it('같은 재료만 쓰는 모모는 순서 대신 개수로 알려준다', () => {
-    expect(entryOf('momo').lines[0]).toBe('닭다리살 5조각을 차례로 끼웁니다.');
+    expect(entryOf('momo').lines[0]).toBe('닭다리살 5조각을 차례로 끼우세요.');
   });
 
   it('타레는 그릴이 아닌 조립대에서 칠하도록 안내한다', () => {
@@ -30,7 +30,7 @@ describe('비법노트', () => {
     for (const entry of [negima, kawa]) {
       const guidance = entry.lines.join(' ');
       expect(guidance).toContain('조립대');
-      expect(guidance).toContain('좌우로 한 번');
+      expect(guidance).toContain('고루 덧칠');
       expect(guidance).not.toContain('양면을 구운 뒤 소스통');
     }
   });
@@ -40,9 +40,9 @@ describe('비법노트', () => {
       menuIds: ['negima', 'momo', 'kawa'],
       tareAvailable: true,
     });
-    expect(negima.lines[1]).toBe('타레를 바르면 타레 네기마가 됩니다. 바르지 않으면 소금 네기마입니다.');
-    expect(momo.lines[1]).toBe('타레를 바르면 타레 모모가 됩니다. 바르지 않으면 소금 모모입니다.');
-    expect(kawa.lines[1]).toBe('타레를 바르면 타레 토리카와가 됩니다. 바르지 않으면 소금 토리카와입니다.');
+    expect(negima.lines[1]).toBe('소스를 바르면 타레 네기마, 그대로 옮기면 소금 네기마예요.');
+    expect(momo.lines[1]).toBe('소스를 바르면 타레 모모, 그대로 옮기면 소금 모모예요.');
+    expect(kawa.lines[1]).toBe('소스를 바르면 타레 토리카와, 그대로 옮기면 소금 토리카와예요.');
     // 결과를 먼저 말하고 칠하는 방법은 그 다음 줄에 남는다.
     expect(negima.lines[2]).toContain('조립대');
   });
@@ -56,7 +56,7 @@ describe('비법노트', () => {
     const line = entryOf('negima').lines[1];
     expect(line).toBe(
       `한 면당 ${COOK_THRESHOLDS_SEC[DONENESS.PERFECT]}~${COOK_THRESHOLDS_SEC[DONENESS.OVER]}초가`
-      + ' 적정입니다. 양면 모두 구워야 완성됩니다.',
+      + ' 적당해요. 양쪽을 모두 구워 주세요.',
     );
     expect(entryOf('negima').lines[2])
       .toContain(`${COOK_THRESHOLDS_SEC[DONENESS.BURNT]}초를 넘기면 탑니다`);

@@ -98,7 +98,7 @@ export class CampaignSaveRepository {
         ok: false,
         error: createPersistenceError(
           PERSISTENCE_ERROR_CODE.SAVE_MISSING,
-          '이어할 캠페인 저장이 없습니다.',
+          '이어서 할 게임이 없습니다.',
           { actions: ['new-campaign'], preserve: { active: false } },
         ),
       };
@@ -125,8 +125,8 @@ export class CampaignSaveRepository {
       error: createPersistenceError(
         PERSISTENCE_ERROR_CODE.ACTIVE_INVALID,
         candidates.length > 0
-          ? '활성 저장이 손상됐습니다. 검증된 백업으로 복구할 수 있습니다.'
-          : '활성 저장이 손상됐고 검증된 백업이 없습니다.',
+          ? '현재 저장 파일이 손상됐습니다. 백업에서 복구할 수 있습니다.'
+          : '현재 저장 파일이 손상됐습니다. 복구에 쓸 수 있는 백업도 없습니다.',
         {
           cause: active.error.message,
           details: { activeError: active.error, recoveryCandidates: candidates },
@@ -150,15 +150,16 @@ export class CampaignSaveRepository {
     });
   }
 
-  async saveCheckpoint({ checkpointType, state, completedDayId = null }) {
+  async saveCheckpoint({ checkpointType, state, completedDayId = null, expectedPayload = null }) {
     if (!Object.values(CHECKPOINT_TYPE).includes(checkpointType)) {
       throw new TypeError(`지원하지 않는 체크포인트입니다: ${checkpointType}`);
     }
     const envelope = this.createEnvelope({ checkpointType, state, completedDayId });
-    return this.commitEnvelope(envelope);
+    return this.commitEnvelope(envelope, { expectedPayload });
   }
 
   async commitEnvelope(envelope, {
+    expectedPayload = null,
     allowInvalidActive = false,
     preserveInvalidActive = false,
   } = {}) {
@@ -186,9 +187,19 @@ export class CampaignSaveRepository {
         ok: false,
         error: createPersistenceError(
           PERSISTENCE_ERROR_CODE.ACTIVE_INVALID,
-          '손상된 활성 저장을 자동으로 덮어쓰지 않았습니다.',
+          '손상된 저장 파일을 그대로 두었습니다.',
           { cause: activeValidation.error.message },
         ),
+      };
+    }
+
+    // 오래 열어 둔 후일담이나 이미 마감된 작업대가 더 최근의 영업을 덮어쓰지 않게 한다.
+    if (expectedPayload && (!activeValidation?.ok
+      || canonicalStringify(activeValidation.value.envelope.payload) !== canonicalStringify(expectedPayload))) {
+      return {
+        ok: false,
+        error: createPersistenceError(PERSISTENCE_ERROR_CODE.WRITE_FAILED,
+          '영업 기록이 바뀌었습니다. 새로고침해 마지막 저장을 확인해 주세요.'),
       };
     }
 
@@ -205,7 +216,7 @@ export class CampaignSaveRepository {
       if (!pendingValidation?.ok) {
         throw new StoragePortError(
           PERSISTENCE_ERROR_CODE.INVALID_ENVELOPE,
-          'pending 저장 재검증에 실패했습니다.',
+          '임시로 저장한 내용을 다시 확인하지 못했습니다.',
         );
       }
 
@@ -234,7 +245,7 @@ export class CampaignSaveRepository {
       return failureFrom(
         cause,
         PERSISTENCE_ERROR_CODE.WRITE_FAILED,
-        '체크포인트 저장에 실패했습니다.',
+        '이 지점에서 진행 상황을 저장하지 못했습니다.',
         { rollbackErrors, activePreserved: !touched.includes(SAVE_STORAGE_KEYS.ACTIVE) || rollbackErrors.length === 0 },
       );
     }
@@ -282,7 +293,7 @@ export class CampaignSaveRepository {
     if (activeRead.value === null) {
       return {
         ok: false,
-        error: createPersistenceError(PERSISTENCE_ERROR_CODE.SAVE_MISSING, '내보낼 활성 저장이 없습니다.'),
+        error: createPersistenceError(PERSISTENCE_ERROR_CODE.SAVE_MISSING, '내보낼 저장 파일이 없습니다.'),
       };
     }
     const validation = this.validate(activeRead.value);
@@ -378,7 +389,7 @@ export class SettingsRepository {
           ok: false,
           error: createPersistenceError(
             PERSISTENCE_ERROR_CODE.INVALID_PAYLOAD,
-            '설정 저장이 올바르지 않습니다.',
+            '저장된 설정을 확인해 주세요.',
             { details: { errors: validation.errors }, preserve: { active: true, settings: true } },
           ),
         };
@@ -396,7 +407,7 @@ export class SettingsRepository {
         ok: false,
         error: createPersistenceError(
           PERSISTENCE_ERROR_CODE.INVALID_PAYLOAD,
-          '설정을 저장하기 전에 검증하지 못했습니다.',
+          '설정을 확인할 수 없어 저장하지 못했습니다.',
           { details: { errors: validation.errors } },
         ),
       };

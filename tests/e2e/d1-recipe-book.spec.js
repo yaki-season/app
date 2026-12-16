@@ -21,9 +21,9 @@ test('비법노트를 열면 조립 순서와 굽기·따르기 기준을 볼 �
   await expect(page.getByTestId('recipe-book')).toBeVisible();
   await expect(page.getByTestId('recipe-book-negima'))
     .toContainText('닭다리살 → 대파 → 닭다리살 → 대파 → 닭다리살');
-  await expect(page.getByTestId('recipe-book-negima')).toContainText('양면 모두 구워야');
-  await expect(page.getByTestId('recipe-book-momo')).toContainText('닭다리살 5조각');
-  await expect(page.getByTestId('recipe-book-beer')).toContainText('넘칩니다');
+  await expect(page.getByTestId('recipe-book-negima')).toContainText('양쪽을 모두 구워 주세요');
+  await expect(page.getByTestId('recipe-book-momo')).toHaveCount(0);
+  await expect(page.getByTestId('recipe-book-beer')).toContainText('잔이 넘쳐요');
 
   await page.getByTestId('recipe-book-close').click();
   await expect(page.getByTestId('recipe-book')).toBeHidden();
@@ -80,7 +80,7 @@ test('비법노트는 메뉴가 늘어도 크기가 고정되고 목록만 스�
   await expect(page.getByTestId('recipe-book')).toBeVisible();
   const d1Box = await bookBox(page);
 
-  // 메뉴가 3개인 D1과 6개인 D5가 같은 크기여야 한다.
+  // 메뉴가 2개인 D1과 6개인 D5가 같은 크기여야 한다.
   await page.goto('/src/d1-game.html?day=d5&devUnlock=1&reset=1');
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
   await page.getByTestId('recipe-book-toggle').click();

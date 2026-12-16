@@ -10,10 +10,22 @@ import {
   COOK_THRESHOLDS_SEC,
   classifyDoneness,
 } from '../config/recipe.js';
+import { HEAT_RATE, CRISP_THRESHOLDS, applyContact, freshHeat, heatView, validGrillSlot } from './grillHeat.js';
+import { specialFor } from '../config/specials.js';
+import { createPrepTrays, restorePrepTrays, prepShortages } from './prepTrays.js';
 
 const FLIP_AIRBORNE_MS = 300;
 const INPUT_LOCK_MS = 300;
 export const ASSEMBLY_TARE_MIN_COVERAGE = 0.8;
+export const ASSEMBLY_TARE_ZONE_COUNT = 10;
+
+// 예전 저장은 붓질한 위치 없이 비율만 남았다. 왼쪽부터 그 분량만큼 채운다.
+function tareZones(coverage) {
+  const count = Math.floor(Math.max(0, Math.min(1, Number(coverage) || 0)) * ASSEMBLY_TARE_ZONE_COUNT);
+  return Array.from({ length: count }, (_, index) => index);
+}
+const validZone = zone => Number.isInteger(zone) && zone >= 0 && zone < ASSEMBLY_TARE_ZONE_COUNT;
+
 const LEGACY_ASSEMBLY_TARE_COATS = 2;
 const FACE = Object.freeze({ FRONT: 'front', BACK: 'back' });
 
@@ -21,6 +33,7 @@ export const COOK_SLOT_NEXT_ACTION = Object.freeze({
   NONE: 'none',
   WAIT: 'wait',
   FLIP: 'flip',
+  DRAIN: 'drain',
   RETRIEVE: 'retrieve',
 });
 
@@ -55,13 +68,26 @@ export function createCookStations({
   recipes = null,
   defaultMenuId = 'negima',
   explicitAssemblyTransfer = false,
+  tareAvailable = true,
   thresholdsByMenu = {},
+  finishByMenu = {},
+  dayId = null,
+  prepTrays = null,
+  extraPrep = false,
+  knownSkewers = [],
 } = {}) {
   const normalizedSlotCount = Math.max(1, slots);
   const recipeBook = Object.freeze(recipes
     ? Object.fromEntries(Object.entries(recipes).map(([menuId, sequence]) => [menuId, [...sequence]]))
     : { [defaultMenuId]: [...recipe] });
   if (!recipeBook[defaultMenuId]) throw new Error(`기본 조립 레시피 누락: ${defaultMenuId}`);
+  const available = (menuId, seasoning) => {
+    if (!Object.hasOwn(recipeBook, menuId)) return false;
+    if (seasoning == null || seasoning === 'none') return true;
+    const required = specialFor(menuId)?.seasoning;
+    return (seasoning === 'salt' || (seasoning === 'tare' && tareAvailable))
+      && (!required || required === 'both' || required === seasoning);
+  };
   const menuThresholds = Object.fromEntries(Object.entries(thresholdsByMenu).map(([menuId, thresholds]) => [
     menuId,
     { ...COOK_THRESHOLDS_SEC, ...thresholds },
@@ -75,18 +101,22 @@ export function createCookStations({
     complete: false,
     tarePrepared: false,
     tareCoverage: 0,
+    tareZones: [],
   });
   const normalizedSeasoning = (seasoning, fallback = 'salt') => (
     seasoning === 'tare' ? 'tare' : seasoning === 'salt' ? 'salt' : fallback
   );
   let assembly = emptyAssembly();
   let assembledCount = 0;
-  const learnedMenuIds = new Set();
+  const priorMenus = [...knownSkewers].filter(id => available(id));
+  const learnedMenuIds = new Set(priorMenus);
   let transferredCount = 0;
   let waitingItems = [];
+  let pendingFinishes = [];
   let grill = Array.from({ length: normalizedSlotCount }, () => emptySlot());
   let pausedAtMs = null;
   let productSequence = 0;
+  let prep = createPrepTrays(dayId, prepTrays, recipeBook, extraPrep);
 
   const makeProduct = (
     menuId,
@@ -110,6 +140,7 @@ export function createCookStations({
 
   function emptySlot() {
     return {
+      ...freshHeat(),
       status: 'empty',
       id: null,
       menuId: null,
@@ -139,31 +170,94 @@ export function createCookStations({
       slot.flip = null;
     }
     if (slot.contactFace && now > cursor) {
-      const face = slot.contactFace;
-      const before = slot.elapsedSec[face];
-      slot.elapsedSec[face] += (now - cursor) / 1000;
-      const readySec = thresholdsFor(slot.menuId)[DONENESS.PERFECT];
-      if (slot.faceReadyAtMs?.[face] == null && before < readySec && slot.elapsedSec[face] >= readySec) {
-        slot.faceReadyAtMs ??= { front: null, back: null };
-        slot.faceReadyAtMs[face] = cursor + (readySec - before) * 1000;
-      }
+      applyContact(slot, cursor, now, thresholdsFor(slot.menuId));
     }
     slot.lastUpdatedAt = Math.max(cursor, now);
   }
 
   // ── 조립 ───────────────────────────────────────────────────
+  // 이미 꽂은 조각이 새 꼬치의 앞부분과 정확히 일치할 때만 그대로 이어서 꽂는다.
+  function canSelectRecipe(menuId) {
+    if (!available(menuId) || assembly.complete || prep.active) return false;
+    const next = recipeBook[menuId];
+    return assembly.index < next.length
+      && recipeBook[assembly.menuId].slice(0, assembly.index).every((part, i) => next[i] === part);
+  }
+
   function selectRecipe(menuId) {
-    if (!recipeBook[menuId]) return { ok: false, reason: 'unknown-recipe' };
-    if (assembly.index > 0 || assembly.complete) return { ok: false, reason: 'assembly-in-progress' };
-    assembly.menuId = menuId;
-    // 꼬치 종류를 먼저 완성한 뒤 조립대에서 소금/타래 마감을 정한다.
-    assembly.seasoning = 'none';
-    assembly.tarePrepared = false;
-    assembly.tareCoverage = 0;
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    if (!available(menuId)) return { ok: false, reason: 'unknown-recipe' };
+    if (!canSelectRecipe(menuId)) return { ok: false, reason: 'assembly-in-progress' };
+    assembly = { ...emptyAssembly(menuId), index: assembly.index };
     return { ok: true, menuId, recipe: [...recipeBook[menuId]] };
   }
 
+  function removeIngredient() {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    if (prep.active) return { ok: false, reason: 'use-prep-cancel' };
+    if (!assembly.index) return { ok: false, reason: 'empty' };
+    const { menuId, index } = assembly;
+    if (assembly.complete) assembledCount--;
+    assembly = { ...emptyAssembly(menuId), index: index - 1 };
+    return { ok: true, ingredient: recipeBook[menuId][index - 1], index: index - 1 };
+  }
+
+  // 한 판은 빈 꼬치에만 쓴다. 진행 중인 조립과 선반·그릴의 공용 재고는 추가 제작에서 뺀다.
+  function prepOptions(orders = [], finished = []) {
+    const menuId = assembly.menuId;
+    const stock = [...waitingItems, ...grill.filter(slot => slot.status !== 'empty'), ...finished, ...pendingFinishes];
+    if (assembly.index > 0) stock.push(assembly);
+    const usable = stock.filter(item => item.quality !== 'Fail' && item.quality?.grade !== 'Fail');
+    const choices = prepShortages(orders, menuId, usable)
+      .filter(choice => available(menuId, choice.seasoning))
+      .map(choice => ({ ...choice, id: prep.sequence + 1 }));
+    const reason = assembly.index > 0 || assembly.complete ? 'assembly-in-progress'
+      : !prep.remaining[menuId] ? 'no-tray'
+        : dayId === 'd1' && !learnedMenuIds.has(menuId) ? 'learn-first'
+          : !choices.length ? 'no-demand' : null;
+    return { ...structuredClone(prep), choices, reason };
+  }
+
+  function usePrepTray(choice, orders, finished) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    const { reason, choices } = prepOptions(orders, finished);
+    if (reason) return { ok: false, reason };
+    const match = choices.find(item => item.id === choice?.id && item.orderId === choice.orderId
+      && item.menuId === choice.menuId && item.seasoning === choice.seasoning);
+    if (!match) return { ok: false, reason: 'stale-choice' };
+    const { id, menuId, orderId, seasoning } = match;
+    prep.remaining[menuId] -= 1;
+    prep.sequence = id;
+    prep.active = { id, menuId, orderId, seasoning };
+    assembly = { ...emptyAssembly(menuId), index: recipeBook[menuId].length, complete: true, seasoning };
+    assembledCount += 1;
+    return { ok: true, ...prep.active };
+  }
+
+  function cancelPrepTray(id) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    if (!prep.active || prep.active.id !== id) return { ok: false, reason: 'not-active' };
+    const { menuId } = prep.active;
+    prep.remaining[menuId] += 1;
+    prep.active = null;
+    assembly = emptyAssembly(menuId);
+    assembledCount -= 1;
+    return { ok: true, menuId };
+  }
+
+  // 영업 저장은 동기식이다. 실패 시 현재 조립만 복구하고 다른 칸의 굽기 시간은 건드리지 않는다.
+  function savePrepChange(change, save) {
+    const previous = structuredClone({ prep, assembly, assembledCount, transferredCount, productSequence });
+    const result = change();
+    if (!result.ok && result.reason !== 'insufficient-coverage') return result;
+    if (save() !== false) return result;
+    if (transferredCount !== previous.transferredCount) waitingItems.pop();
+    ({ prep, assembly, assembledCount, transferredCount, productSequence } = previous);
+    return { ok: false, reason: 'save-failed' };
+  }
+
   function clickIngredient(ingredient) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
     if (assembly.complete) return { ok: false, reason: 'transfer-required' };
     const activeRecipe = recipeBook[assembly.menuId];
     const expected = activeRecipe[assembly.index];
@@ -172,11 +266,11 @@ export function createCookStations({
     if (assembly.index >= activeRecipe.length) {
       const completedMenuId = assembly.menuId;
       assembledCount += 1;
-      // 끝까지 만들어 본 메뉴. 화면 위 조립 안내를 언제 접을지 이 기록이 정한다.
-      learnedMenuIds.add(completedMenuId);
       if (explicitAssemblyTransfer) {
         assembly.complete = true;
+        if (specialFor(completedMenuId)?.seasoning === 'tare') assembly.seasoning = 'tare';
       } else {
+        learnedMenuIds.add(completedMenuId);
         waitingItems.push(makeProduct(completedMenuId, 'salt'));
         transferredCount += 1;
         assembly = emptyAssembly(completedMenuId);
@@ -188,14 +282,19 @@ export function createCookStations({
   const assemblyIndex = () => assembly.index;
   const assemblyComplete = () => assembly.complete;
   function selectAssemblySeasoning(seasoning) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    if (prep.active && prep.active.seasoning !== seasoning) return { ok: false, reason: 'seasoning-locked' };
+    if (seasoning === 'tare' && !tareAvailable) return { ok: false, reason: 'tare-locked' };
     if (!assembly.complete) return { ok: false, reason: 'assembly-not-complete' };
     if (seasoning !== 'salt' && seasoning !== 'tare') {
       return { ok: false, reason: 'invalid-seasoning' };
     }
+    if (!available(assembly.menuId, seasoning)) return { ok: false, reason: 'seasoning-locked' };
     if (assembly.seasoning !== seasoning) {
       assembly.seasoning = seasoning;
       assembly.tarePrepared = false;
       assembly.tareCoverage = 0;
+      assembly.tareZones = [];
     }
     return {
       ok: true,
@@ -204,16 +303,18 @@ export function createCookStations({
       tareCoverage: assembly.tareCoverage ?? 0,
     };
   }
-  function brushAssemblyTare(coverage = 0) {
+  // 실제 조작은 왼쪽부터 0~9 구역 번호를 넘긴다. 비율 입력은 예전 디버그/테스트 호환용이다.
+  function brushAssemblyTare(stroke = []) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    if (!tareAvailable) return { ok: false, reason: 'tare-locked' };
     if (!assembly.complete) return { ok: false, reason: 'assembly-not-complete' };
     if (assembly.seasoning !== 'tare') return { ok: false, reason: 'tare-selection-required' };
     if (assembly.tarePrepared === true) {
       return { ok: true, complete: true, coverage: assembly.tareCoverage };
     }
-    assembly.tareCoverage = Math.max(
-      assembly.tareCoverage ?? 0,
-      Math.max(0, Math.min(1, Number(coverage) || 0)),
-    );
+    const zones = Array.isArray(stroke) ? stroke : tareZones(stroke);
+    assembly.tareZones = [...new Set([...assembly.tareZones, ...zones.filter(validZone)])].sort((a, b) => a - b);
+    assembly.tareCoverage = assembly.tareZones.length / ASSEMBLY_TARE_ZONE_COUNT;
     if (assembly.tareCoverage < ASSEMBLY_TARE_MIN_COVERAGE) {
       return {
         ok: false,
@@ -225,9 +326,11 @@ export function createCookStations({
     return { ok: true, complete: true, coverage: assembly.tareCoverage };
   }
   function transferAssembly() {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
     if (!assembly.complete) return { ok: false, reason: 'not-complete' };
     const menuId = assembly.menuId;
     const seasoning = normalizedSeasoning(assembly.seasoning);
+    if (!available(menuId, seasoning)) return { ok: false, reason: 'seasoning-locked' };
     if (seasoning === 'tare' && assembly.tarePrepared !== true) {
       return { ok: false, reason: 'tare-brush-required' };
     }
@@ -239,6 +342,12 @@ export function createCookStations({
       assembly.tareCoverage,
     );
     waitingItems.push(product);
+    // 완성 직후에 빼거나 한 판을 취소하는 것으로 학습과 첫날 직접 조립을 건너뛰지 않는다.
+    if (!prep.active) learnedMenuIds.add(menuId);
+    if (prep.active) {
+      prep.ledger.push({ ...prep.active, productId: product.id });
+      prep.active = null;
+    }
     transferredCount += 1;
     assembly = emptyAssembly(menuId);
     return {
@@ -262,6 +371,7 @@ export function createCookStations({
   }
 
   function placeToGrill(now, menuId = null, requestedSeasoning = 'salt') {
+    if (requestedSeasoning === 'tare' && !tareAvailable) return { ok: false, reason: 'tare-locked' };
     if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
     if (waitingItems.length <= 0) return { ok: false, reason: 'no-waiting' };
     const seasoning = normalizedSeasoning(requestedSeasoning);
@@ -294,8 +404,33 @@ export function createCookStations({
       : { ok: true, slot: index, id: placed.id, menuId: placed.menuId, seasoning };
   }
 
+  function setSlotHeat(index, heat, now) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    const slot = grill[index];
+    if (heat !== 'warm' && !Object.hasOwn(HEAT_RATE, heat)) return { ok: false, reason: 'invalid-heat' };
+    syncSlot(slot, now);
+    if (!slot?.contactFace) return { ok: false, reason: 'not-cooking' };
+    if (heat === 'warm' && slot.warmRemainingMs <= 0) return { ok: false, reason: 'warm-used' };
+    slot.warming = heat === 'warm';
+    if (!slot.warming) slot.heat = heat;
+    return { ok: true, heat, warmRemainingMs: slot.warmRemainingMs };
+  }
+
   function currentElapsedSec(slot) {
-    return slot.contactFace ? slot.elapsedSec[slot.contactFace] : 0;
+    return slot.contactFace ? (slot.crispSec ?? slot.elapsedSec[slot.contactFace]) : 0;
+  }
+
+  function currentThresholds(slot) {
+    return slot.crispSec != null ? CRISP_THRESHOLDS : thresholdsFor(slot.menuId);
+  }
+
+  // 세세리는 앞·뒤를 두 번씩 굽는다. 이전 왕복의 과다·탐은 다음 왕복으로 지울 수 없다.
+  function faceResult(slot, face) {
+    const worst = Math.max(slot.firstPass?.[face] ?? 0, slot.elapsedSec[face]);
+    const result = classifyFor(slot.menuId, worst);
+    if (face !== slot.contactFace || slot.crispSec == null || result === DONENESS.BURNT) return result;
+    const crisp = classifyDoneness(slot.crispSec, CRISP_THRESHOLDS);
+    return crisp === DONENESS.BURNT || crisp === DONENESS.OVER ? crisp : result;
   }
 
   function nextActionFor(slot, now) {
@@ -307,12 +442,17 @@ export function createCookStations({
     ) {
       return COOK_SLOT_NEXT_ACTION.WAIT;
     }
-    const frontResult = classifyFor(slot.menuId, slot.elapsedSec.front);
-    const backResult = classifyFor(slot.menuId, slot.elapsedSec.back);
-    if (frontResult === DONENESS.UNDER || backResult === DONENESS.UNDER) {
+    if (slot.crispSec != null) {
+      return slot.crispSec < CRISP_THRESHOLDS.perfect ? COOK_SLOT_NEXT_ACTION.WAIT : COOK_SLOT_NEXT_ACTION.RETRIEVE;
+    }
+    if (slot.menuId === 'seseri') {
+      if (currentElapsedSec(slot) < thresholdsFor(slot.menuId).perfect) return COOK_SLOT_NEXT_ACTION.WAIT;
+      return slot.firstPass && slot.contactFace === FACE.BACK ? COOK_SLOT_NEXT_ACTION.RETRIEVE : COOK_SLOT_NEXT_ACTION.FLIP;
+    }
+    if (Math.min(slot.elapsedSec.front, slot.elapsedSec.back) < thresholdsFor(slot.menuId).perfect) {
       return COOK_SLOT_NEXT_ACTION.FLIP;
     }
-    return COOK_SLOT_NEXT_ACTION.RETRIEVE;
+    return slot.menuId === 'bonjiri' ? COOK_SLOT_NEXT_ACTION.DRAIN : COOK_SLOT_NEXT_ACTION.RETRIEVE;
   }
 
   function slotDoneness(index, now) {
@@ -320,7 +460,7 @@ export function createCookStations({
     if (!slot) return null;
     syncSlot(slot, now);
     if (!slot.contactFace) return null;
-    return classifyFor(slot.menuId, currentElapsedSec(slot));
+    return classifyDoneness(currentElapsedSec(slot), currentThresholds(slot));
   }
 
   function beginFlip(index, now) {
@@ -331,6 +471,15 @@ export function createCookStations({
     if (!slot.contactFace) return { ok: false, reason: slot.flip ? 'flipping' : 'not-cooking' };
     if (now < slot.inputLockedUntil) return { ok: false, reason: 'input-locked' };
     const fromFace = slot.contactFace;
+    if (slot.crispSec != null) return { ok: false, reason: 'crisping' };
+    if (slot.menuId === 'seseri') {
+      if (nextActionFor(slot, now) !== COOK_SLOT_NEXT_ACTION.FLIP) return { ok: false, reason: 'not-ready' };
+      if (fromFace === FACE.BACK) {
+        slot.firstPass = slot.elapsedSec;
+        slot.elapsedSec = { front: 0, back: 0 };
+        slot.faceReadyAtMs = { front: null, back: null };
+      }
+    }
     slot.contactFace = null;
     slot.status = 'flipping';
     slot.flip = {
@@ -380,26 +529,47 @@ export function createCookStations({
     if (nextAction === COOK_SLOT_NEXT_ACTION.WAIT) {
       if (slot.flip) return { ok: false, reason: 'flipping' };
       if (now < slot.inputLockedUntil) return { ok: false, reason: 'input-locked' };
-      return { ok: false, reason: 'not-cooking' };
+      return { ok: false, reason: slot.contactFace ? 'not-ready' : 'not-cooking' };
     }
 
-    const frontResult = classifyFor(slot.menuId, slot.elapsedSec.front);
-    const backResult = classifyFor(slot.menuId, slot.elapsedSec.back);
+    if (nextAction === COOK_SLOT_NEXT_ACTION.DRAIN) {
+      slot.warming = false;
+      slot.crispSec = 0;
+      return { ok: true, drained: true };
+    }
     if (nextAction === COOK_SLOT_NEXT_ACTION.FLIP) {
       const result = beginFlip(index, now);
       return { ...result, flipped: result.ok };
     }
     const menuId = slot.menuId ?? defaultMenuId;
     const { id, seasoning, tarePrepared } = slot;
+    const frontResult = faceResult(slot, FACE.FRONT);
+    const backResult = faceResult(slot, FACE.BACK);
     const quality = {
       ...qualityFor(frontResult, backResult),
       frontResult,
       backResult,
     };
     grill[index] = emptySlot();
-    return quality.servable
-      ? { ok: true, retrieved: true, id, menuId, seasoning, tarePrepared, quality }
-      : { ok: false, retrieved: false, discarded: true, id, menuId, seasoning, reason: 'fully-burnt', quality };
+    const product = { id, menuId, seasoning, tarePrepared, quality };
+    if (!quality.servable) {
+      return { ...product, ok: false, retrieved: false, discarded: true, reason: 'fully-burnt' };
+    }
+    const finish = finishByMenu[menuId];
+    if (finish && menuId !== 'tebasaki_garlic') {
+      pendingFinishes.push({ ...product, finish });
+      return { ok: true, needsFinish: true, id, menuId, finish };
+    }
+    if (finish) product.finish = finish;
+    return { ...product, ok: true, retrieved: true };
+  }
+
+  function finishProduct(id) {
+    if (pausedAtMs !== null) return { ok: false, reason: 'paused' };
+    const index = pendingFinishes.findIndex(item => item.id === id);
+    if (index === -1) return { ok: false, reason: 'not-pending' };
+    const [product] = pendingFinishes.splice(index, 1);
+    return { ...product, ok: true, retrieved: true };
   }
 
   function removeFromGrill(index, now) {
@@ -431,8 +601,8 @@ export function createCookStations({
     grill.forEach((slot, index) => {
       syncSlot(slot, now);
       if (
-        classifyFor(slot.menuId, slot.elapsedSec.front) === DONENESS.BURNT
-        && classifyFor(slot.menuId, slot.elapsedSec.back) === DONENESS.BURNT
+        faceResult(slot, FACE.FRONT) === DONENESS.BURNT
+        && faceResult(slot, FACE.BACK) === DONENESS.BURNT
       ) {
         grill[index] = emptySlot();
         discarded.push(index);
@@ -479,7 +649,12 @@ export function createCookStations({
         seasoning: slot.seasoning,
         tarePrepared: slot.tarePrepared === true,
         tareCoverage: slot.tareCoverage ?? 0,
-        doneness: slot.contactFace ? classifyFor(slot.menuId, faceElapsedSec) : null,
+        ...heatView(slot, faceElapsedSec, currentThresholds(slot)),
+        firstPass: slot.firstPass ? {
+          front: classifyFor(slot.menuId, slot.firstPass.front),
+          back: classifyFor(slot.menuId, slot.firstPass.back),
+        } : null,
+        doneness: slot.contactFace ? classifyDoneness(faceElapsedSec, currentThresholds(slot)) : null,
         frontDoneness: classifyFor(slot.menuId, slot.elapsedSec.front),
         backDoneness: classifyFor(slot.menuId, slot.elapsedSec.back),
         faceElapsedSec,
@@ -510,7 +685,39 @@ export function createCookStations({
       waitingItems,
       learnedMenuIds: [...learnedMenuIds],
       productSequence,
+      prepTrays: prep,
+      pendingFinishes,
       grill,
+    });
+  }
+
+  function validSavedGrill(slot) {
+    if (!validGrillSlot(slot, thresholdsFor(slot?.menuId))) return false;
+    // 특선에는 조립 도포 이전의 저장이 없다. 과거의 기본 꼬치에 한해서만 아래에서 양념을 이행한다.
+    if (!slot.menuId || (Object.hasOwn(EARLY_CAMPAIGN_RECIPES, slot.menuId) && !specialFor(slot.menuId))) return true;
+    return available(slot.menuId, slot.seasoning)
+      && (slot.seasoning === 'salt' || (slot.seasoning === 'tare' && slot.tarePrepared === true
+        && Number.isFinite(slot.tareCoverage) && slot.tareCoverage >= ASSEMBLY_TARE_MIN_COVERAGE && slot.tareCoverage <= 1));
+  }
+
+  function validFinishes(saved) {
+    if (saved.pendingFinishes !== undefined && !Array.isArray(saved.pendingFinishes)) return false;
+    const activeIds = [...saved.grill, ...(Array.isArray(saved.waitingItems) ? saved.waitingItems : [])]
+      .map(item => item?.id).filter(Boolean);
+    const ids = new Set(activeIds);
+    if (ids.size !== activeIds.length) return false;
+    return (saved.pendingFinishes ?? []).every(item => {
+      if (!item || typeof item.id !== 'string' || !/^COOK-[1-9]\d*$/.test(item.id)
+        || !Number.isSafeInteger(saved.productSequence) || Number(item.id.slice(5)) > saved.productSequence || ids.has(item.id)
+        || !available(item.menuId, item.seasoning) || !['salt', 'tare'].includes(item.seasoning)
+        || !item.finish || item.finish !== finishByMenu[item.menuId] || item.menuId === 'tebasaki_garlic') return false;
+      ids.add(item.id);
+      const { frontResult, backResult, grade } = item.quality ?? {};
+      const done = [DONENESS.PERFECT, DONENESS.OVER, DONENESS.BURNT];
+      const expected = qualityFor(frontResult, backResult);
+      return done.includes(frontResult) && done.includes(backResult) && expected.servable
+        && expected.grade === grade && item.quality.good === expected.good && item.quality.servable === true
+        && item.tarePrepared === (item.seasoning === 'tare');
     });
   }
 
@@ -518,44 +725,66 @@ export function createCookStations({
     if (
       saved?.stateVersion !== 1
       || !Array.isArray(saved.grill)
+      || !saved.grill.every(validSavedGrill)
+      || !validFinishes(saved)
       || !Number.isInteger(saved.waiting)
       || !Number.isInteger(saved.assembly?.index)
     ) {
       return { ok: false, reason: 'invalid-snapshot' };
     }
-    assembly = structuredClone(saved.assembly);
-    assembly.menuId = recipeBook[assembly.menuId] ? assembly.menuId : defaultMenuId;
+    // 누락값만 기본 메뉴로 채운다. 아직 잠긴 조리품을 다른 꼬치로 바꾸지 않는다.
+    const savedMenuId = saved.assembly.menuId ?? defaultMenuId;
+    const length = recipeBook[savedMenuId]?.length;
+    assembly = available(savedMenuId, saved.assembly.seasoning)
+      && saved.assembly.index >= 0 && saved.assembly.index <= length
+      && (saved.assembly.complete === true) === (saved.assembly.index === length)
+      ? { ...structuredClone(saved.assembly), menuId: savedMenuId }
+      : emptyAssembly();
     assembly.complete = assembly.complete === true;
     assembly.seasoning = normalizedSeasoning(assembly.seasoning, 'none');
     const legacyTareBrushCount = Number.isInteger(assembly.tareBrushCount)
       ? assembly.tareBrushCount
       : 0;
-    assembly.tarePrepared = assembly.seasoning === 'tare'
-      && (assembly.tarePrepared === true || legacyTareBrushCount >= LEGACY_ASSEMBLY_TARE_COATS);
-    assembly.tareCoverage = assembly.tarePrepared
-      ? 1
-      : Math.max(0, Math.min(1, Number(assembly.tareCoverage) || 0));
+    const coating = assembly.complete && assembly.seasoning === 'tare';
+    const legacyDone = legacyTareBrushCount >= LEGACY_ASSEMBLY_TARE_COATS;
+    const savedZones = Array.isArray(assembly.tareZones) && !legacyDone
+      ? [...new Set(assembly.tareZones.filter(validZone))]
+      : tareZones(legacyDone ? 1 : (assembly.tareCoverage ?? (assembly.tarePrepared ? 1 : 0)));
+    assembly.tareZones = coating ? savedZones : [];
+    assembly.tareCoverage = assembly.tareZones.length / ASSEMBLY_TARE_ZONE_COUNT;
+    assembly.tarePrepared = assembly.tareCoverage >= ASSEMBLY_TARE_MIN_COVERAGE;
     delete assembly.tareBrushCount;
+    // 개점 때의 계획으로 다시 채우지 않는다. 손질 기능 이전의 영업 저장은 0판이다.
+    prep = restorePrepTrays(dayId, saved.prepTrays, assembly, recipeBook, tareAvailable, extraPrep);
+    if (saved.prepTrays?.active && !prep.active) assembly = emptyAssembly();
     transferredCount = Number.isInteger(saved.transferredCount) ? saved.transferredCount : saved.waiting;
     assembledCount = Number.isInteger(saved.assembledCount)
       ? saved.assembledCount
       : transferredCount + (assembly.complete ? 1 : 0);
     productSequence = Number.isInteger(saved.productSequence) ? saved.productSequence : 0;
+    function validWaitingItem(item) {
+      if (typeof item === 'string') return !specialFor(item) && available(item, 'salt');
+      if (!available(item?.menuId, item?.seasoning ?? 'salt')) return false;
+      if (!specialFor(item.menuId)) return true;
+      return item.seasoning === 'salt' || (item.seasoning === 'tare' && item.tarePrepared === true
+        && Number.isFinite(item.tareCoverage) && item.tareCoverage >= ASSEMBLY_TARE_MIN_COVERAGE && item.tareCoverage <= 1);
+    }
     waitingItems = Array.isArray(saved.waitingItems)
-      ? saved.waitingItems.map((item) => {
+      ? saved.waitingItems.filter(validWaitingItem).map((item) => {
         if (typeof item === 'string') return makeProduct(item, 'salt');
         const seasoning = normalizedSeasoning(item?.seasoning);
         // 구형 대기 재고에서 tare가 명시됐다면 당시 조립 도포를 통과한 제품이다.
-        return makeProduct(item?.menuId, seasoning, item?.id, seasoning === 'tare');
-      }).filter((item) => recipeBook[item.menuId])
+        return makeProduct(item.menuId, seasoning, item.id, seasoning === 'tare', item.tareCoverage);
+      })
       : Array.from({ length: saved.waiting }, () => makeProduct(defaultMenuId));
-    while (waitingItems.length < saved.waiting) waitingItems.push(makeProduct(defaultMenuId));
     if (waitingItems.length > saved.waiting) waitingItems = waitingItems.slice(0, saved.waiting);
     learnedMenuIds.clear();
-    for (const menuId of saved.learnedMenuIds ?? []) {
-      if (recipeBook[menuId]) learnedMenuIds.add(menuId);
+    for (const menuId of [...priorMenus, ...(saved.learnedMenuIds ?? [])]) {
+      if (available(menuId)) learnedMenuIds.add(menuId);
     }
-    grill = structuredClone(saved.grill);
+    pendingFinishes = structuredClone(saved.pendingFinishes ?? []);
+    grill = saved.grill.map((slot) => available(slot.menuId ?? defaultMenuId, slot.seasoning)
+      ? { ...freshHeat(), ...structuredClone(slot) } : emptySlot());
     pausedAtMs = null;
     for (const slot of grill) {
       slot.menuId = slot.status === 'empty' ? null : (recipeBook[slot.menuId] ? slot.menuId : defaultMenuId);
@@ -574,10 +803,12 @@ export function createCookStations({
         slot.contactFace = FACE.FRONT;
       }
       // 저장 이후 실제 경과 시간은 영업 조리에 적용하지 않는다.
+      const savedAt = slot.lastUpdatedAt;
       slot.lastUpdatedAt = slot.status === 'empty' ? null : now;
       if (slot.flip) {
-        slot.flip.completeAt = now + FLIP_AIRBORNE_MS;
-        slot.inputLockedUntil = now + INPUT_LOCK_MS;
+        const remaining = Math.max(0, Math.min(FLIP_AIRBORNE_MS, slot.flip.completeAt - savedAt));
+        slot.flip.completeAt = now + remaining;
+        slot.inputLockedUntil = slot.flip.completeAt;
         slot.contactFace = null;
         slot.status = 'flipping';
       } else {
@@ -617,6 +848,13 @@ export function createCookStations({
 
   return {
     clickIngredient,
+    canSelectRecipe,
+    removeIngredient,
+    prepState: () => structuredClone(prep),
+    prepOptions,
+    savePrepChange,
+    usePrepTray,
+    cancelPrepTray,
     selectRecipe,
     selectAssemblySeasoning,
     selectedMenuId: () => assembly.menuId,
@@ -629,6 +867,8 @@ export function createCookStations({
     brushAssemblyTare,
     transferAssembly,
     assemblyProgress: () => ({
+      prepTrayId: prep.active?.id ?? null,
+      tareZones: [...assembly.tareZones],
       index: assembly.index,
       complete: assembly.complete,
       menuId: assembly.menuId,
@@ -642,6 +882,10 @@ export function createCookStations({
     waitingItems: () => waitingItems.map((item) => item.menuId),
     waitingProducts: () => structuredClone(waitingItems),
     placeToGrill,
+    setSlotHeat,
+    pendingFinishes: () => structuredClone(pendingFinishes),
+    clearPendingFinishes: () => { pendingFinishes = []; },
+    finishProduct,
     clickSlot,
     beginFlip,
     completeFlip,
@@ -650,6 +894,7 @@ export function createCookStations({
     slotDoneness,
     tickBurn,
     setSlots,
+    menuThresholds: menuId => ({ ...thresholdsFor(menuId) }),
     setMenuThresholds(menuId, thresholds) {
       if (!recipeBook[menuId] || !thresholds) return false;
       menuThresholds[menuId] = { ...COOK_THRESHOLDS_SEC, ...thresholds };
@@ -673,7 +918,7 @@ export function createCookStations({
       }
     },
     debugFillAssembly(menuId = assembly.menuId, seasoning = 'salt') {
-      if (!recipeBook[menuId]) return false;
+      if (prep.active || !available(menuId, seasoning)) return false;
       learnedMenuIds.add(menuId);
       const resolvedSeasoning = normalizedSeasoning(seasoning);
       waitingItems.push(makeProduct(menuId, resolvedSeasoning, null, resolvedSeasoning === 'tare'));
@@ -681,11 +926,14 @@ export function createCookStations({
       return true;
     },
     reset() {
+      prep = createPrepTrays(dayId, null, recipeBook);
       assembly = emptyAssembly();
       assembledCount = 0;
       transferredCount = 0;
       waitingItems = [];
+      pendingFinishes = [];
       learnedMenuIds.clear();
+      for (const id of priorMenus) learnedMenuIds.add(id);
       grill = grill.map(() => emptySlot());
     },
   };

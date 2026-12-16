@@ -191,6 +191,22 @@ function transitionToNode(state, definition, nextId) {
   };
 }
 
+// 첫 여섯 저녁은 기존 저장의 ID를 그대로 읽는다. 그 뒤의 손님 편성은 D6 메뉴를 공유한다.
+export function businessRunId(state) {
+  const { nodeId, dayId, serviceNumber } = state.campaign;
+  const base = `${state.meta.campaignId}:${nodeId === 'd6-complete' ? 'd6' : dayId}`;
+  return serviceNumber == null ? base : `${base}:service:${serviceNumber}`;
+}
+
+export function continueEvenings(state, definition) {
+  const { nodeId, phase, completedDayIds, serviceNumber = 6 } = state.campaign;
+  if (nodeId !== 'd6-complete' || phase !== CAMPAIGN_PHASE.PREVIEW
+    || !completedDayIds.includes('d6') || definition.get('d6')?.nextId !== nodeId) return null;
+  const next = transitionToNode(state, definition, 'd6');
+  next.campaign.serviceNumber = serviceNumber + 1;
+  return next;
+}
+
 export function completePrologue(state, definition) {
   if (state.campaign.phase !== CAMPAIGN_PHASE.PROLOGUE) {
     throw new TypeError('프롤로그 상태에서만 S0를 완료할 수 있습니다.');
@@ -312,6 +328,7 @@ export function completeBusinessDay(state, definition, {
   const settlement = {
     completionId,
     dayId,
+    ...(state.campaign.serviceNumber != null ? { serviceNumber: state.campaign.serviceNumber } : {}),
     reward: normalizedReward,
     summary: summary === null ? null : structuredClone(summary),
   };
@@ -339,6 +356,7 @@ export function completeBusinessDay(state, definition, {
     },
   }, definition, node.nextId);
 
+  delete next.openingPlan;
   return { state: next, applied: true, settlement };
 }
 
@@ -377,9 +395,23 @@ export function validateCampaignState(state, definition) {
   if (!Array.isArray(state.economy?.settlements)) errors.push('economy.settlements가 배열이 아닙니다.');
   if (!Number.isFinite(state.economy?.balance)) errors.push('economy.balance가 올바르지 않습니다.');
   if (!Number.isFinite(state.economy?.reputation)) errors.push('economy.reputation이 올바르지 않습니다.');
-  const ids = state.economy?.settlements?.map((item) => item?.completionId) ?? [];
+  const settlements = Array.isArray(state.economy?.settlements) ? state.economy.settlements : [];
+  const ids = settlements.map(item => item?.completionId);
   if (ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length) {
     errors.push('정산 completionId가 없거나 중복됐습니다.');
+  }
+  // 추가 영업의 장부가 빠지거나 중복된 저장에서 같은 회차를 다시 지급하지 않는다.
+  const repeats = settlements.filter(item => item?.serviceNumber != null);
+  const number = state.campaign?.serviceNumber;
+  if (number != null || repeats.length) {
+    const completed = node?.id === 'd6-complete';
+    if (!Number.isSafeInteger(number) || number < 7
+      || !Array.isArray(state.campaign?.completedDayIds) || !state.campaign.completedDayIds.includes('d6')
+      || !(completed || (node?.id === 'd6' && state.campaign.dayId === 'd6'))
+      || repeats.length !== number - (completed ? 6 : 7)
+      || repeats.some((item, index) => item.dayId !== 'd6' || item.serviceNumber !== index + 7)) {
+      errors.push('추가 영업 회차가 마감 장부와 일치하지 않습니다.');
+    }
   }
   for (const field of ['unlockIds', 'staffIds']) {
     try {

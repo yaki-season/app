@@ -97,6 +97,7 @@ test('실입력: 대화를 듣고 맥주·네기마를 직접 만들어 내면 �
   await expect(page.locator('#departureCutscene')).toBeHidden();
   await page.locator('#guestJournalToggle').click();
   await expect(page.locator('#guestJournalEntries')).toContainText('버스 소리');
+  await expect(page.locator('#guestJournalEntries .guest-taste')).toContainText('오늘 취향 적중');
   await expect(page.locator('#guestJournalEntries')).toContainText('생맥주 · 네기마');
   await expect(page.locator('#guestJournalEntries article')).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath('remembered-evening.png') });
@@ -164,6 +165,8 @@ test('실패 음식의 배웅은 맛을 칭찬하지 않고 새로고침 뒤 반
   const itemId = await D(page, 'dockAdd', { menu: '네기마', label: 'Fail', good: false });
   await page.getByTestId(`dock-item-${itemId}`).click();
   await page.getByTestId(`serve-target-${seatId}`).click();
+  await expect(page.getByTestId('serve-quantity')).toContainText('손님이 떠납니다');
+  await page.getByTestId('serve-one').click();
   await expect(page.locator('#departureCutscene')).toHaveAttribute('data-beat', 'departure');
   await expect(page.locator('#departureCutsceneLine')).toContainText('먹기 어렵');
   await page.locator('#guestSceneSkip').click();
@@ -171,4 +174,7 @@ test('실패 음식의 배웅은 맛을 칭찬하지 않고 새로고침 뒤 반
   await expect(page.locator('#departureCutscene')).toBeHidden();
   await page.locator('#guestJournalToggle').click();
   await expect(page.locator('#guestJournalEntries')).toContainText('식사를 마치지 못했다');
+  await page.locator('#serviceHistory summary').click();
+  await expect(page.locator('#serviceHistory li')).toHaveCount(1);
+  await expect(page.locator('#serviceHistory li')).toContainText('실패 등급 메뉴를 냈어요');
 });

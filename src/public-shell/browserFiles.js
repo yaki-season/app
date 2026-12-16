@@ -42,5 +42,5 @@ export async function copyText(text, {
   field.select();
   const copied = documentRef.execCommand('copy');
   field.remove();
-  if (!copied) throw new Error('클립보드 복사를 지원하지 않는 브라우저입니다.');
+  if (!copied) throw new Error('이 브라우저에서는 클립보드에 복사할 수 없습니다.');
 }

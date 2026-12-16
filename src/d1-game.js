@@ -6,9 +6,16 @@ import * as THREE from 'three';
 import { waitForPresentation } from './presentation/imageReadiness.js';
 import { finishPageEntry, failPageEntry } from './presentation/pageEntry.js';
 import { loadPresentationSettings } from './presentation/settings.js';
-import { randomizeBusinessDayRecord } from './domain/businessDay/randomizeBusinessDay.js';
-import { createBusinessDayDefinition } from './domain/businessDay/d1BusinessDay.js';
-import { loadD6BusinessDayDefinition } from './application/ports/d6BusinessDayDefinition.js';
+import { businessDayUnlocks } from './content/businessDay.js';
+import { relationshipButton } from './render/relationshipBook.js';
+import { loadBusinessDay } from './application/ports/businessDayDefinition.js';
+import { EARLY_CAMPAIGN_RECIPES, INGREDIENT } from './config/recipe.js';
+import { GLAZE, createSpecialSkewers, addSpecialCard } from './render/specialSkewers.js';
+import { pixelSkewers, specialFor, specialImage, specialFlavor } from './config/specials.js';
+import { ingredientName, MENU_LABEL } from './config/skewerCatalog.js';
+import { pixelBins, binImage } from './config/ingredientBins.js';
+import { createAssemblyBins } from './render/assemblyTrayGeometry.js';
+import './render/ingredientTrays.css';
 import { createProductionRenderer } from './render/productionRenderer.js';
 import { createStationDirector } from './render/stationDirector.js';
 import { createD1RawNegimaCompositor } from './render/d1RawNegimaCompositor.js';
@@ -21,6 +28,7 @@ import {
   loadD5KawaSpriteRuntime,
 } from './render/d5KawaSpriteRuntime.js';
 import {
+  ASSEMBLY_TARE_ZONE_COUNT,
   COOK_SLOT_NEXT_ACTION,
   createD1CookStations,
 } from './render/cookStations.js';
@@ -32,16 +40,27 @@ import { elapsedSecToUniform } from './render/grillRenderer.js';
 import { createGrillSmokeVfx } from './render/grillSmokeVfx.js';
 import { createGrillEmbers } from './render/grillEmbers.js';
 import { GRILL_FACE_COPY, grillCraftCopy, applyGrillFlipPose } from './render/grillCraft.js';
+import { urgentGrillSlot } from './render/grillHeat.js';
+import { createGrillControls, createGrillFinishPanel } from './render/grillControls.js';
+import { grillNavStatus } from './render/grillNav.js';
 import { createPreparedDock } from './render/preparedDock.js';
+import { createStationTickets } from './render/stationTickets.js';
 import { qualityLabel } from './render/qualityLabel.js';
 import { D4_MENU_ART_URLS } from './assets/d4MenuArt.js';
 import { createInstantServiceStation } from './application/stations/instantServiceStation.js';
 import { HIGHBALL_DEFAULT_CONFIG, createHighballStation } from './application/stations/highballStation.js';
 import { gameAudio, installGameAudio, setBgm, sfx, sfxOff, sfxOnce, loopOn, loopOff, loopRate } from './audio/gameAudio.js';
 import { crowdAmbienceId, interiorAmbienceId } from './audio/audioCatalog.js';
-import { createCustomerAdapter } from './render/customerAdapter.js';
-import { seatHasServedMenu } from './render/seatServing.js';
+import { createCustomerAdapter, requestLabel, visualSeatIds } from './render/customerAdapter.js';
+import { seatHasServedMenu, showWaitRecovery, waitRecoveryLabel } from './render/seatServing.js';
+import { savedTsukiokaRequest } from './domain/businessDay/tsukiokaRequest.js';
+import { tsukiokaReflection } from './scenario/guestStories.js';
 import { stageResult } from './render/stageResult.js';
+import { createShopClosing } from './render/shopClosing.js';
+import { dayOrdinalDay } from './content/dayOrdinal.js';
+import { createAssemblyControls } from './render/assemblyControls.js';
+import { createSkewerPicker } from './render/skewerPicker.js';
+import { createPrepTrayControl } from './render/prepTrayControl.js';
 import { recipeBookEntries, shouldShowAssemblyTutorial } from './render/recipeBook.js';
 import {
   d1OfficeActorOffsetX,
@@ -92,28 +111,17 @@ import {
   createD1BusinessDayBrowserSession,
 } from './application/businessDay/d1BusinessDayBrowserSession.js';
 import { S0D3CampaignBridge } from './scenario/s0-d3-campaign.js';
+import { STORY_CUSTOMER_ID } from './domain/businessDay/guestMemory.js';
+import { showNightIncident } from './render/nightIncident.js';
+import { streetReport } from './domain/businessDay/streetSeasons.js';
+import { extraPrep } from './domain/businessDay/nightIncidents.js';
 import { createGuestStoryUi } from './render/guestStoryUi.js';
+import { seasoningMatches } from './domain/businessDay/d1BusinessDay.js';
+import { customerPortrait, loadGuestPortraits } from './render/guestPortraits.js';
+import { indexApprovedRuntimeAssets } from './assets/runtimeAssetResolver.js';
+import { openingVersion, validateOpening } from './domain/businessDay/evening.js';
+import { storyGuestForCustomer } from './domain/businessDay/storyGuests.js';
 import { createStoryGuestArt } from './render/storyGuestArt.js';
-import {
-  D1_BUSINESS_DAY_RELEASE_DEFINITION_URL,
-  loadD1BusinessDayReleaseDefinition,
-} from './application/ports/d1BusinessDayDefinition.js';
-import {
-  D2_BUSINESS_DAY_DEFINITION_URL,
-  loadD2BusinessDayDefinition,
-} from './application/ports/d2BusinessDayDefinition.js';
-import {
-  D3_BUSINESS_DAY_DEFINITION_URL,
-  loadD3BusinessDayDefinition,
-} from './application/ports/d3BusinessDayDefinition.js';
-import {
-  D4_BUSINESS_DAY_DEFINITION_URL,
-  loadD4BusinessDayDefinition,
-} from './application/ports/d4BusinessDayDefinition.js';
-import {
-  D5_BUSINESS_DAY_DEFINITION_URL,
-  loadD5BusinessDayDefinition,
-} from './application/ports/d5BusinessDayDefinition.js';
 
 // 정적 진입점의 module graph가 평가된 직후부터 동일 객체를 유지한다. manifest fetch와 영업 세션
 // 복구가 끝나기 전에도 reload/E2E consumer는 readiness를 안전하게 읽을 수 있고, 준비되지 않은
@@ -140,6 +148,9 @@ loopOn('AMB-SHOP-INTERIOR');
 const runtimeParams = new URLSearchParams(window.location.search);
 const requestedDayId = runtimeParams.get('day');
 const ACTIVE_DAY_ID = ['d2', 'd3', 'd4', 'd5', 'd6'].includes(requestedDayId) ? requestedDayId : 'd1';
+let unlocks = businessDayUnlocks(ACTIVE_DAY_ID);
+const previousMenuIds = ACTIVE_DAY_ID === 'd1' ? [] : businessDayUnlocks('d' + (Number(ACTIVE_DAY_ID.slice(1)) - 1)).menuIds;
+const hasMenu = (menuId) => unlocks.menuIds.includes(menuId);
 document.body.dataset.businessDay = ACTIVE_DAY_ID;
 // unlockLabels는 정산 5단계에서 "오늘 뭘 얻었나"를 보여주는 용도다. 보상 자체는
 // buildBusinessDayCampaignReward가 완료 시점에 계산하므로(그때는 이미 화면이 넘어간다)
@@ -154,31 +165,12 @@ const DAY_META = Object.freeze({
 });
 const ACTIVE_DAY = DAY_META[ACTIVE_DAY_ID];
 document.title = `YAKI SEASON — ${ACTIVE_DAY.label} 영업`;
-const MENU_ID_BY_LABEL = Object.freeze({
-  '생맥주': 'beer',
-  '네기마': 'negima',
-  '타레 네기마': 'negima',
-  '모모': 'momo',
-  '타레 모모': 'momo',
-  '토리카와': 'kawa',
-  '소금 토리카와': 'kawa',
-  '타레 토리카와': 'kawa',
-  '양배추 사라다': 'cabbage-salad',
-  '사라다': 'cabbage-salad',
-  '하이볼': 'highball',
-});
-const menuIdForLabel = (label) => MENU_ID_BY_LABEL[label] ?? null;
-const MENU_META = Object.freeze({
-  negima: { label: '네기마' },
-  momo: { label: '모모' },
-  kawa: { label: '토리카와' },
-  'cabbage-salad': { label: '양배추 사라다' },
-  highball: { label: '하이볼' },
-});
-const skewerLabel = (menuId, seasoning = 'none') => {
-  const base = MENU_META[menuId]?.label ?? '꼬치';
+// 타레 해금 전에는 주문서와 선반에 메뉴명만 쓴다. 제공 기록에는 양념까지 남긴다.
+const skewerLabel = (menuId, seasoning = 'none', showSalt = unlocks.tareAvailable) => {
+  const base = MENU_LABEL[menuId] ?? '꼬치';
+  if (specialFor(menuId)?.base) return base;
   if (seasoning === 'tare') return `타레 ${base}`;
-  if (menuId === 'kawa') return '소금 토리카와';
+  if (showSalt && seasoning === 'salt') return `소금 ${base}`;
   return base;
 };
 
@@ -215,12 +207,11 @@ document.getElementById('dockShelf')?.style.setProperty(
 document.body.dataset.assetPlaceholderCount = String(runtimeAssets.readiness.placeholderCount);
 document.body.dataset.runtimeAssetsReady = String(runtimeAssets.readiness.ready);
 document.body.dataset.runtimeContractValid = String(runtimeAssets.readiness.contractAudit.valid);
-const activeDayNumber = Number(ACTIVE_DAY_ID.slice(1));
-const ACTIVE_SCREENS = SCREENS.filter((screen) => (
-  !screen.introducedOn || activeDayNumber >= Number(screen.introducedOn.slice(1))
-));
+const ACTIVE_SCREENS = SCREENS.filter(screen => screen.id !== 'SCR-SVC-INSTANT' || hasMenu('cabbage-salad'));
 const ACTIVE_SCREEN_IDS = ACTIVE_SCREENS.map((screen) => screen.id);
 const R = createProductionRenderer(canvas, { runtimeAssets });
+for (const url of loadGuestPortraits(indexApprovedRuntimeAssets(runtimeAssets.manifest))) R.warmTexture(url);
+const seatedTsukioka = customerPortrait('REGULAR_TSUKIOKA');
 // 승인된 동작을 첫 전환 전에 읽어 인물의 먹기/마시기 시작 프레임 공백을 없앤다.
 for (const asset of [runtimeAssets.COMMUTER_CUSTOMER, runtimeAssets.SOLO_CUSTOMER,
   runtimeAssets.TSUKIOKA_WAITING, runtimeAssets.TSUKIOKA_PARTIAL_BEER, runtimeAssets.TSUKIOKA_RECEIVED_EATING,
@@ -231,7 +222,7 @@ for (const asset of [runtimeAssets.COMMUTER_CUSTOMER, runtimeAssets.SOLO_CUSTOME
 // 첫 손님이 이미 입장한 복구 상태에서도 튜토리얼 배치가 끼어들지 않도록 먼저 결정한다.
 if (ACTIVE_DAY_ID !== 'd1') R.setSeatLayoutMode('sequential-guests');
 // 하이볼이 열리는 날에는 맥주 세트를 왼쪽으로 비켜 두 작업대가 겹치지 않게 한다.
-if (['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)) {
+if (hasMenu('highball')) {
   R.setObjectOffsetX(HIGHBALL_DAY_BEER_KEYS, HIGHBALL_DAY_BEER_SHIFT_X);
 }
 R.warmTexture(D4_MENU_ART_URLS.cabbageSaladPlate);
@@ -242,7 +233,7 @@ const director = createStationDirector({ screens: ACTIVE_SCREEN_IDS, initial: IN
 // 깨끗한 시작이 필요하면 ?reset=1로 명시한다.
 const resetFirstOrderRuntime = runtimeParams.get('reset') === '1';
 const developmentStartDay = runtimeParams.get('devUnlock') === '1'
-  && ['d2', 'd3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)
+  && ACTIVE_DAY_ID !== 'd1'
   ? ACTIVE_DAY_ID
   : null;
 const developmentTestFlow = runtimeParams.get('testFlow');
@@ -258,7 +249,30 @@ function readFirstOrderRuntime() {
     return null;
   }
 }
-const restoredFirstOrderRuntime = readFirstOrderRuntime();
+// 같은 날짜라도 다른 준비 계획으로 시작한 조립대와 손님을 섞지 않는다.
+const dayReader = new S0D3CampaignBridge({ browserStorage: window.localStorage });
+const dayLoaded = await dayReader.loadOrStart();
+const dayState = dayLoaded.ok && !resetFirstOrderRuntime && !developmentStartDay ? dayReader.getState() : null;
+const serviceNumber = dayState?.campaign.serviceNumber;
+const serviceDay = serviceNumber ? 'd' + serviceNumber : ACTIVE_DAY_ID;
+const claimed = dayState?.progression?.claimedGrillSlots;
+const configuredGrillSlotCount = Number.isInteger(claimed) ? publicGrillLayout(Math.max(2, claimed)).slots.length : 2;
+const opening = dayState?.campaign.dayId === ACTIVE_DAY_ID ? dayState.openingPlan : null;
+const savedShift = readFirstOrderRuntime();
+// 새 회차는 직전 정산의 좌석·쟁반을 다시 꺼내지 않는다.
+const snapshot = serviceNumber && savedShift?.business?.phase === 'complete'
+  && savedShift.serviceNumber !== serviceNumber ? null : savedShift;
+let invalidOpening = opening && !validateOpening(opening, dayState);
+const todaySpecial = !invalidOpening && specialFor(opening?.specialId);
+// 주문과 완성품은 같은 대각선 아이콘으로 식별한다. 양념과 품질은 각 카드에 따로 쓴다.
+const specialIcons = pixelSkewers && todaySpecial
+  ? { [todaySpecial.id]: specialImage(todaySpecial.id, undefined, 'icon') } : {};
+if (todaySpecial) unlocks = businessDayUnlocks(ACTIVE_DAY_ID, todaySpecial.id);
+const samePlan = (snapshot?.planId ?? null) === (opening?.id ?? null);
+const restoredFirstOrderRuntime = samePlan && !invalidOpening ? snapshot : null;
+if (opening && snapshot && (!samePlan || snapshot.daySeed !== opening.seed
+    || (snapshot.specialId ?? null) !== (opening.specialId ?? null)
+    || snapshot.customerRandomizationVersion !== opening.version || !snapshot.cook?.prepTrays)) invalidOpening = true;
 if (ACTIVE_DAY_ID === 'd1' && restoredFirstOrderRuntime?.business) {
   const savedLayout = restoredFirstOrderRuntime.customerSeatLayout;
   const regularStillSeated = restoredFirstOrderRuntime.business.seats?.some(seat => seat.customerId === 'REGULAR_TSUKIOKA');
@@ -270,35 +284,41 @@ if (ACTIVE_DAY_ID === 'd1' && restoredFirstOrderRuntime?.business) {
 // 그날 저장에 남긴다. D1은 튜토리얼이라 정의에 적힌 순서를 그대로 쓴다.
 const daySeed = ACTIVE_DAY_ID === 'd1'
   ? null
-  : (restoredFirstOrderRuntime?.daySeed ?? Math.floor(Math.random() * 0xffffffff) + 1);
+  : (restoredFirstOrderRuntime?.daySeed ?? opening?.seed ?? Math.floor(Math.random() * 0xffffffff) + 1);
 // Old in-progress days must restore with their original identity/order algorithm.
 const customerRandomizationVersion = restoredFirstOrderRuntime
-  ? (restoredFirstOrderRuntime.customerRandomizationVersion ?? 1) : 2;
-const legacyDaySeed = customerRandomizationVersion === 1 ? daySeed : null;
-async function resolveClaimedGrillSlotCount() {
-  try {
-    // 업그레이드는 프리오픈 체크포인트에 먼저 저장된다. 영업 도메인을 부팅하기 전에 같은
-    // 저장을 검증해 읽어야 설치한 슬롯의 mesh·sprite·shader가 첫 프레임부터 함께 생긴다.
-    const reader = new S0D3CampaignBridge({ browserStorage: window.localStorage });
-    const loaded = await reader.loadOrStart();
-    if (!loaded.ok) return 2;
-    const claimed = reader.getState()?.progression?.claimedGrillSlots;
-    return Number.isInteger(claimed) ? publicGrillLayout(Math.max(2, claimed)).slots.length : 2;
-  } catch {
-    return 2;
-  }
-}
-const configuredGrillSlotCount = await resolveClaimedGrillSlotCount();
+  ? (restoredFirstOrderRuntime.customerRandomizationVersion ?? 1) : opening?.version ?? openingVersion(ACTIVE_DAY_ID, dayState);
 const activeGrillLayout = publicGrillLayout(configuredGrillSlotCount);
-const cook = createD1CookStations({ slots: configuredGrillSlotCount });
+// 손질판만 쓴 메뉴는 조립을 익힌 것으로 세지 않는다. 배운 날 장부에 한 번만 남긴다.
+const knownSkewers = new Set((dayState?.economy?.settlements ?? [])
+  .flatMap(entry => entry.summary?.learnedSkewers ?? []));
+const cook = createD1CookStations({
+  knownSkewers,
+  dayId: ACTIVE_DAY_ID,
+  prepTrays: opening?.trays,
+  thresholdsByMenu: todaySpecial ? { [todaySpecial.id]: todaySpecial.thresholds } : {},
+  finishByMenu: todaySpecial?.finish ? { [todaySpecial.id]: todaySpecial.finish } : {},
+  extraPrep: extraPrep(dayState),
+  slots: configuredGrillSlotCount,
+  recipes: Object.fromEntries(unlocks.skewerMenuIds.map(id => [id, EARLY_CAMPAIGN_RECIPES[id]])),
+  tareAvailable: unlocks.tareAvailable,
+});
 if (restoredFirstOrderRuntime?.cook) {
-  cook.restore(restoredFirstOrderRuntime.cook, performance.now());
+  const restored = cook.restore(restoredFirstOrderRuntime.cook, performance.now());
+  if (!restored.ok || (opening && unlocks.skewerMenuIds.some(id =>
+    (cook.prepState().initial[id] ?? 0) !== (opening.trays[id] ?? 0)))) invalidOpening = true;
   cook.setSlots(configuredGrillSlotCount);
 }
 // 새로고침한 꼬치도 이미지 로딩 시간만큼 더 익지 않는다.
 cook.pause(performance.now());
 const SLOT_KEYS = GRILL_SLOT_KEYS.slice(0, cook.slotCount());
 R.setGrillSlots(activeGrillLayout);
+const specialArt = createSpecialSkewers(R, todaySpecial, SLOT_KEYS);
+const baseBins = pixelBins ? createAssemblyBins(R, [
+  [OBJECTS.binTorikawa.bin, binImage(hasMenu('kawa') ? 'skin' : 'sticks')],
+  [OBJECTS.binChicken.bin, binImage('chicken')],
+  [OBJECTS.binLeek.bin, binImage('leek')],
+]) : null;
 document.body.dataset.grillSlotCount = String(configuredGrillSlotCount);
 const grillSmoke = createGrillSmokeVfx({
   scene: R.scene,
@@ -324,11 +344,11 @@ const kawaInstances = {
   tray: [],
 };
 const momoRuntime = {
-  status: ACTIVE_DAY_ID === 'd1' ? 'disabled' : 'loading',
+  status: hasMenu('momo') ? 'loading' : 'disabled',
   error: null,
 };
 const kawaRuntime = {
-  status: ['d5', 'd6'].includes(ACTIVE_DAY_ID) ? 'loading' : 'disabled',
+  status: hasMenu('kawa') ? 'loading' : 'disabled',
   error: null,
 };
 document.body.dataset.d2MomoBindingStatus = momoRuntime.status;
@@ -406,7 +426,7 @@ async function bootRawNegimaRuntime() {
 void bootRawNegimaRuntime();
 
 async function bootMomoRuntime() {
-  if (ACTIVE_DAY_ID === 'd1') return;
+  if (!hasMenu('momo')) return;
   try {
     const runtime = await loadD2MomoSpriteRuntime();
     for (const key of SLOT_KEYS) {
@@ -446,7 +466,7 @@ async function bootMomoRuntime() {
 void bootMomoRuntime();
 
 async function bootKawaRuntime() {
-  if (!['d5', 'd6'].includes(ACTIVE_DAY_ID)) return;
+  if (!hasMenu('kawa')) return;
   try {
     const runtime = await loadD5KawaSpriteRuntime();
     for (const key of SLOT_KEYS) {
@@ -495,12 +515,15 @@ const grillWaitingMomoCount = el('grillWaitingMomoCount');
 const grillWaitingKawa = el('grillWaitingKawa');
 const grillWaitingKawaHint = el('grillWaitingKawaHint');
 const grillWaitingKawaCount = el('grillWaitingKawaCount');
+const specialCard = addSpecialCard(todaySpecial, grillWaitingKawa);
 const grillWaitingActions = Object.freeze({
+  ...(specialCard && { [todaySpecial.id]: { salt: el('grillWaitingSpecialSalt'), tare: el('grillWaitingSpecialTare') } }),
   negima: Object.freeze({ salt: el('grillWaitingNegimaSalt'), tare: el('grillWaitingNegimaTare') }),
   momo: Object.freeze({ salt: el('grillWaitingMomoSalt'), tare: el('grillWaitingMomoTare') }),
   kawa: Object.freeze({ salt: el('grillWaitingKawaSalt'), tare: el('grillWaitingKawaTare') }),
 });
 const grillWaitingActionCounts = Object.freeze({
+  ...(specialCard && { [todaySpecial.id]: { salt: el('grillWaitingSpecialSaltCount'), tare: el('grillWaitingSpecialTareCount') } }),
   negima: Object.freeze({ salt: el('grillWaitingNegimaSaltCount'), tare: el('grillWaitingNegimaTareCount') }),
   momo: Object.freeze({ salt: el('grillWaitingMomoSaltCount'), tare: el('grillWaitingMomoTareCount') }),
   kawa: Object.freeze({ salt: el('grillWaitingKawaSaltCount'), tare: el('grillWaitingKawaTareCount') }),
@@ -512,7 +535,12 @@ const customerServeTargets = el('customerServeTargets');
 const selectedPreparedItem = el('selectedPreparedItem');
 const serveQuantity = el('serveQuantity');
 const serveQuantitySummary = el('serveQuantitySummary');
-let pendingServeSeatId = null;
+const serveOne = serveQuantity.querySelector('[data-act="serve-one"]');
+const serveAll = serveQuantity.querySelector('[data-act="serve-all"]');
+const serveRetry = serveQuantity.querySelector('[data-act="serve-retry"]');
+const serveCancel = serveQuantity.querySelector('[data-act="serve-cancel"]');
+let pendingServe = null;
+let draggingProductId = null;
 const GRILL_FLIP_AXIS = new THREE.Vector3(0, 1, 0);
 const grillFlipQuaternion = new THREE.Quaternion();
 const lockUntil = {};
@@ -535,32 +563,56 @@ for (const [menuId, actions] of Object.entries(grillWaitingActions)) {
   }
 }
 const dockShelf = el('dockShelf');
-const dock = createPreparedDock({ container: dockShelf });
+const dock = createPreparedDock({
+  container: dockShelf,
+  specialIcons,
+  allowItem: item => hasMenu(item.menuId) && (item.seasoning !== 'tare' || unlocks.tareAvailable)
+    && (!specialFor(item.menuId) || ['both', item.seasoning].includes(specialFor(item.menuId).seasoning)),
+});
 let instantStation = createInstantServiceStation();
 let highballStation = createHighballStation({ snapshot: restoredFirstOrderRuntime?.highball });
 // D4부터 두 음료 공정을 같은 장면에 상시 노출한다. 이전 graybox의 tab 상태는 읽지 않는다.
-const drinkMode = ['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID) ? 'combined' : 'beer';
-const assemblyRecipePicker = el('assemblyRecipePicker');
-for (const button of assemblyRecipePicker.querySelectorAll('[data-menu-id]')) {
-  button.addEventListener('click', () => {
-    const result = cook.selectRecipe(button.dataset.menuId);
-    if (!result.ok) {
-      showHint(result.reason === 'assembly-in-progress'
-        ? '지금 조립 중인 꼬치를 먼저 완성하세요'
-        : '아직 고를 수 없는 꼬치입니다');
-      return;
-    }
+const drinkMode = hasMenu('highball') ? 'combined' : 'beer';
+function assemblyEnabled() {
+  return !runtimeIsSuspended() && !director.controlsLocked() && assemblyTarePointerId == null
+    && director.activeScreenId() === 'SCR-SVC-ASSEMBLY';
+}
+const assemblyControls = createAssemblyControls({
+  cook, enabled: assemblyEnabled, add: addIngredient, showHint, todaySpecial,
+  undo: () => {
+    if (!cook.removeIngredient().ok) return;
+    assemblyTareModeSelected = false;
+    assemblyTarePaintedZones.clear();
+    sfx('SFX-ASM-REMOVE');
     persistFirstOrderRuntime();
     render();
-  });
-}
+  },
+});
+const renderSkewerPicker = createSkewerPicker(el('assemblyBoard'), unlocks.skewerMenuIds, menuId => {
+  if (!assemblyEnabled()) return;
+  const result = cook.selectRecipe(menuId);
+  if (!result.ok) return;
+  persistFirstOrderRuntime();
+  render();
+  // 특선 버튼과 기본 재료통 이름표가 한 프레임 겹치지 않게 함께 전환한다.
+  updateLabels();
+}, cook.canSelectRecipe);
+const renderPrepTray = createPrepTrayControl(el('assemblyPrep'), {
+  guestLabel: serviceGuestLabel,
+  use: choice => changePrepTray(choice),
+  cancel: id => changePrepTray(null, id),
+  transfer: () => invokeLockedControl('jigSkewer'),
+});
 const assemblyTareCursor = el('assemblyTareCursor');
 const assemblyTarePot = el('assemblyTarePot');
 const assemblyTarePotArt = el('assemblyTarePotArt');
-const ASSEMBLY_TARE_ZONE_COUNT = 10;
-const ASSEMBLY_TARE_MIN_COVERAGE = 0.8;
 const assemblyTarePaintedZones = new Set();
-const assemblyTareKeyboardDirections = new Set();
+const assemblyTareMeter = el('assemblyTareFill').parentElement;
+const assemblyTareCells = Array.from({ length: ASSEMBLY_TARE_ZONE_COUNT }, () => {
+  const cell = document.createElement('i');
+  el('assemblyTareFill').append(cell);
+  return cell;
+});
 let assemblyTareModeSelected = false;
 let assemblyTarePointerId = null;
 let assemblyTareLastZone = null;
@@ -573,6 +625,14 @@ function objectScreenPoint(key) {
 
 function assemblyTareTargetBounds() {
   const menuId = cook.selectedMenuId();
+  if (specialFor(menuId)) {
+    const { x, width } = D1_ASSEMBLY_BUILD_SLOT.rect;
+    const left = pixelSkewers ? x + width * GLAZE.start : .45;
+    const right = pixelSkewers ? left + width * GLAZE.span : .64;
+    const start = R.projectScreenPointAtPreset('SCR-SVC-ASSEMBLY', left, .47);
+    const end = R.projectScreenPointAtPreset('SCR-SVC-ASSEMBLY', right, .58);
+    return { left: start.x, top: start.y, right: end.x, bottom: end.y };
+  }
   const instance = menuId === 'momo' ? momoInstances.build
     : menuId === 'kawa' ? kawaInstances.build : assemblyNegimaInstances.build;
   const points = [];
@@ -621,20 +681,19 @@ function assemblyTareTargetBounds() {
 
 function assemblyTareReady() {
   const progress = cook.assemblyProgress();
-  return director.activeScreenId() === 'SCR-SVC-ASSEMBLY'
+  return !runtimeIsSuspended() && !director.controlsLocked()
+    && director.activeScreenId() === 'SCR-SVC-ASSEMBLY'
     && assemblyTareModeSelected
     && progress.complete
     && progress.seasoning === 'tare'
     && progress.tarePrepared !== true;
 }
 
-function updateAssemblyTareCoverage(coverage) {
-  const normalized = Math.max(0, Math.min(1, Number(coverage) || 0));
-  const percent = Math.round(normalized * 100);
-  el('assemblyTareFill').style.width = `${percent}%`;
-  const meter = el('assemblyTareFill').parentElement;
-  meter.setAttribute('aria-valuenow', String(percent));
-  meter.setAttribute('aria-valuetext', `타레 도포 ${percent}%`);
+function updateAssemblyTareCoverage(zones) {
+  assemblyTareCells.forEach((cell, zone) => cell.toggleAttribute('data-painted', zones.includes(zone)));
+  const percent = Math.round(zones.length / ASSEMBLY_TARE_ZONE_COUNT * 100);
+  assemblyTareMeter.setAttribute('aria-valuenow', String(percent));
+  assemblyTareMeter.setAttribute('aria-valuetext', `타레 ${zones.length}칸 도포 · 8칸 이상 필요`);
 }
 
 function paintAssemblyTareAt(clientX, clientY) {
@@ -653,25 +712,60 @@ function paintAssemblyTareAt(clientX, clientY) {
   assemblyTareLastZone = zone;
   const coverage = assemblyTarePaintedZones.size / ASSEMBLY_TARE_ZONE_COUNT;
   assemblyTareCursor.dataset.coverage = String(coverage);
-  updateAssemblyTareCoverage(coverage);
+  const zones = [...assemblyTarePaintedZones];
+  specialArt?.brush(zones);
+  updateAssemblyTareCoverage(zones);
 }
 
-function commitAssemblyTareBrush(coverage) {
-  const result = cook.brushAssemblyTare(coverage);
+function changePrepTray(choice, cancelId) {
+  if (runtimeIsSuspended() || director.controlsLocked() || assemblyTarePointerId != null) return false;
+  // 주문이 방금 만료됐거나 다른 꼬치가 채웠다면 새로 남은 수량으로 다시 판단한다.
+  updateBusinessClock(performance.now(), true);
+  const view = businessView();
+  if (runtimeIsSuspended() || !['open', 'closing-drain'].includes(view?.phase)) return false;
+  const result = cook.savePrepChange(() => choice
+    ? cook.usePrepTray(choice, view.orders, dock.items())
+    : cook.cancelPrepTray(cancelId), persistFirstOrderRuntime);
   if (!result.ok) {
-    if (result.reason === 'insufficient-coverage') persistFirstOrderRuntime();
+    showHint(result.reason === 'save-failed' ? '손질한 판을 저장하지 못했어요. 다시 시도해 주세요' : '주문과 남은 판을 다시 확인해 주세요');
+  } else {
+    assemblyTareModeSelected = false;
+    assemblyTarePaintedZones.clear();
+    sfx(choice ? 'SFX-ASM-COMPLETE' : 'SFX-ASM-REMOVE');
+    if (!choice) showHint(`${MENU_LABEL[result.menuId]} 한 판을 돌려놨어요`);
+  }
+  render();
+  if (result.ok) {
+    const target = choice ? (choice.seasoning === 'tare' ? assemblyTarePot : el('prepTransfer')) : el('prepUse');
+    target.focus({ preventScroll: true });
+  }
+  return result.ok;
+}
+
+function commitAssemblyTareBrush(zones) {
+  const usingPrep = cook.assemblyProgress().prepTrayId != null;
+  const result = usingPrep
+    ? cook.savePrepChange(() => cook.brushAssemblyTare(zones), persistFirstOrderRuntime)
+    : cook.brushAssemblyTare(zones);
+  if (!result.ok) {
+    if (result.reason === 'save-failed') {
+      assemblyTarePaintedZones.clear();
+      render();
+      showHint('양념을 저장하지 못했어요. 다시 칠해 주세요');
+      return false;
+    }
+    if (!usingPrep && result.reason === 'insufficient-coverage') persistFirstOrderRuntime();
     showHint(result.reason === 'insufficient-coverage'
-      ? '꼬치 전체에 닿도록 붓을 왼쪽 끝부터 오른쪽 끝까지 움직여 주세요'
+      ? '남은 부분을 칠해 주세요 · 10칸 중 8칸이면 돼요'
       : '타레 소스통을 먼저 선택해 주세요');
-    updateAssemblyTareCoverage(result.coverage ?? coverage);
+    render();
     return false;
   }
   assemblyTareModeSelected = false;
-  assemblyTareKeyboardDirections.clear();
   sfx('SFX-TARE-BRUSH');
-  showHint('타레를 고르게 발랐어요 · 꼬치를 눌러 전달 트레이로 옮기세요');
+  showHint('타레를 다 발랐어요 · 꼬치를 눌러 오른쪽 쟁반에 옮기세요');
   assemblyTarePaintedZones.clear();
-  persistFirstOrderRuntime();
+  if (!usingPrep) persistFirstOrderRuntime();
   render();
   return true;
 }
@@ -681,29 +775,30 @@ function finishAssemblyTareBrush(event) {
   event.preventDefault?.();
   event.stopImmediatePropagation?.();
   assemblyTareCursor.classList.remove('is-brushing');
-  const coverage = assemblyTarePaintedZones.size / ASSEMBLY_TARE_ZONE_COUNT;
   assemblyTarePointerId = null;
   assemblyTareLastZone = null;
-  commitAssemblyTareBrush(coverage);
+  commitAssemblyTareBrush([...assemblyTarePaintedZones]);
 }
 
 assemblyTarePot.addEventListener('click', () => {
+  if (!assemblyEnabled()) return;
   const progress = cook.assemblyProgress();
   if (!progress.complete) {
-    showHint('꼬치를 먼저 끝까지 조립해 주세요');
+    showHint('재료를 끝까지 끼운 뒤 타레를 발라 주세요');
     return;
   }
   if (progress.tarePrepared) {
-    showHint('타레 도포가 끝났어요 · 꼬치를 눌러 전달 트레이로 옮기세요');
+    showHint('타레를 다 발랐어요 · 꼬치를 눌러 오른쪽 쟁반에 옮기세요');
     return;
   }
   if (assemblyTareModeSelected) {
-    const result = cook.selectAssemblySeasoning('salt');
-    if (!result.ok) return;
+    const needsTare = progress.prepTrayId != null || progress.tareZones.length > 0
+      || specialFor(progress.menuId)?.seasoning === 'tare';
+    if (!needsTare && !cook.selectAssemblySeasoning('salt').ok) return;
     assemblyTareModeSelected = false;
     assemblyTarePaintedZones.clear();
-    assemblyTareKeyboardDirections.clear();
-    showHint('타레 붓을 내려놓았어요 · 꼬치를 누르면 소금 꼬치로 옮깁니다');
+    showHint(needsTare ? '붓을 내려놨어요 · 남은 부분까지 칠한 뒤 옮기세요'
+      : '붓을 내려놨어요 · 지금 꼬치를 누르면 소금구이가 돼요');
   } else {
     const result = progress.seasoning === 'tare'
       ? { ok: true }
@@ -711,9 +806,7 @@ assemblyTarePot.addEventListener('click', () => {
     if (!result.ok) return;
     assemblyTareModeSelected = true;
     assemblyTarePaintedZones.clear();
-    assemblyTareKeyboardDirections.clear();
-    updateAssemblyTareCoverage(0);
-    showHint('타레 붓을 들었어요 · 조립한 꼬치 위를 한 번 좌우로 끝까지 칠하세요');
+    showHint('꼬치 위를 쓸어 주세요 · 키보드로는 ← 왼쪽과 → 오른쪽을 칠해요');
   }
   persistFirstOrderRuntime();
   render();
@@ -722,15 +815,10 @@ assemblyTarePot.addEventListener('click', () => {
 assemblyTarePot.addEventListener('keydown', (event) => {
   if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !assemblyTareReady()) return;
   event.preventDefault();
-  assemblyTareKeyboardDirections.add(event.key);
-  const offset = event.key === 'ArrowLeft' ? 0 : ASSEMBLY_TARE_ZONE_COUNT / 2;
-  for (let index = 0; index < ASSEMBLY_TARE_ZONE_COUNT / 2; index += 1) {
-    assemblyTarePaintedZones.add(offset + index);
-  }
-  const coverage = assemblyTarePaintedZones.size / ASSEMBLY_TARE_ZONE_COUNT;
-  updateAssemblyTareCoverage(coverage);
-  if (coverage >= ASSEMBLY_TARE_MIN_COVERAGE) commitAssemblyTareBrush(coverage);
-  else showHint('반대 방향 화살표도 눌러 꼬치 전체를 칠하세요');
+  if (event.repeat || assemblyTarePointerId != null) return;
+  const half = ASSEMBLY_TARE_ZONE_COUNT / 2;
+  const offset = event.key === 'ArrowLeft' ? 0 : half;
+  commitAssemblyTareBrush(Array.from({ length: half }, (_, i) => offset + i));
 });
 
 document.addEventListener('pointermove', (event) => {
@@ -740,13 +828,14 @@ document.addEventListener('pointermove', (event) => {
   if (event.pointerId === assemblyTarePointerId) paintAssemblyTareAt(event.clientX, event.clientY);
 });
 document.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || event.target !== canvas || !assemblyTareReady()) return;
+  if (event.button !== 0 || !event.isPrimary || event.target !== canvas || !assemblyTareReady()) return;
   const bounds = assemblyTareTargetBounds();
   if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   assemblyTarePointerId = event.pointerId;
   assemblyTarePaintedZones.clear();
+  for (const zone of cook.assemblyProgress().tareZones) assemblyTarePaintedZones.add(zone);
   assemblyTareLastZone = null;
   assemblyTareCursor.classList.add('is-brushing');
   canvas.setPointerCapture?.(event.pointerId);
@@ -754,7 +843,7 @@ document.addEventListener('pointerdown', (event) => {
 }, true);
 document.addEventListener('pointerup', finishAssemblyTareBrush, true);
 document.addEventListener('pointercancel', finishAssemblyTareBrush, true);
-if (restoredFirstOrderRuntime?.dock) dock.restore(restoredFirstOrderRuntime.dock);
+canvas.addEventListener('lostpointercapture', finishAssemblyTareBrush);
 const pour = createDrinkPour();
 let beerLiquid = null;
 createBeerLiquidMaterial().then((controller) => {
@@ -779,11 +868,14 @@ const customers = createCustomerAdapter({ renderer: R, container: el('bubbleLaye
 
 function persistFirstOrderRuntime() {
   // 부팅 중의 null business/불완전한 화면 상태로 기존 영업을 덮어쓰지 않는다.
-  if (!gameplayPresented) return;
+  if (!gameplayPresented || !businessPort) return false;
   try {
     window.localStorage.setItem(FIRST_ORDER_RUNTIME_STORAGE_KEY, JSON.stringify({
       stateVersion: 1,
       dayId: ACTIVE_DAY_ID,
+      serviceNumber,
+      planId: opening?.id ?? null,
+      specialId: opening?.specialId ?? null,
       cook: cook.snapshot(performance.now()),
       dock: dock.snapshot(),
       glassPlaced,
@@ -795,8 +887,9 @@ function persistFirstOrderRuntime() {
       customerSeatLayout: R.seatLayoutMode(),
       business: businessSession?.port?.runtime?.getState?.() ?? null,
     }));
+    return true;
   } catch {
-    // 저장 공간 실패는 campaign 저장을 덮어쓰지 않으며 현재 세션 진행은 유지한다.
+    return false;
   }
 }
 
@@ -819,19 +912,25 @@ const CLICKABLE = new Set([
   'grillFinishedTray',
   'glassRack',
   'drinkLeverDrag',
+  'drinkPlacedGlass',
 ]);
 
 // ── D1BusinessDayUiPort 화면 소비 상태 ───────────────────────
-const ORDER_ICON = {
-  '생맥주': '/assets/core/ui/order-icon-draft-beer-r1-b1.png',
-  '네기마': '/assets/core/ui/order-icon-negima-r1-b1.png',
-  '모모': D2_MOMO_RUNTIME_URLS.order,
-  '소금 모모': D2_MOMO_RUNTIME_URLS.order,
-  '타레 모모': D2_MOMO_RUNTIME_URLS.order,
-  '토리카와': D5_KAWA_RUNTIME_URLS.order,
-  '소금 토리카와': D5_KAWA_RUNTIME_URLS.order,
-  '타레 토리카와': D5_KAWA_RUNTIME_URLS.order,
-};
+let visitTarget = null;
+const renderStationTickets = createStationTickets(el('orderHud'), {
+  ...(todaySpecial && { [todaySpecial.id]: specialIcons[todaySpecial.id] ?? specialImage(todaySpecial.id, undefined, 'plate') }),
+  beer: '/assets/core/ui/order-icon-draft-beer-r1-b1.png',
+  negima: '/assets/core/ui/order-icon-negima-r1-b1.png',
+  momo: D2_MOMO_RUNTIME_URLS.order,
+  kawa: D5_KAWA_RUNTIME_URLS.order,
+  highball: D4_MENU_ART_URLS.highballPickup,
+  'cabbage-salad': D4_MENU_ART_URLS.cabbageSaladPlate,
+}, ticket => {
+  if (runtimeIsSuspended() || director.controlsLocked()) return;
+  const seat = ticket.seats.find(seat => seatCanReceiveSelected(seat))
+    ?? ticket.seats.find(seat => seat.canServe || seat.canOrder) ?? ticket.seats[0];
+  if (director.request('SCR-SVC-CUSTOMERS', performance.now())) visitTarget = seat;
+});
 const PHASE_LABEL = {
   open: '영업 중',
   'closing-drain': '마감 정리',
@@ -850,7 +949,20 @@ const EXTRA_ACTOR_FRAME = Object.freeze({
   empty: Object.freeze({ scale: 1, offsetY: 0 }),
 });
 
+function actorVariant(customerId) {
+  const guest = storyGuestForCustomer(customerId);
+  const extra = /^D[3-6]-EXTRA-([1-6])$/.exec(customerId);
+  if (extra) return ['e', 'd', 'b', 'c', 'solo', 'a'][Number(extra[1]) - 1];
+  return guest?.fallbackVariant ?? guest?.artVariant;
+}
+
+function officeFrameId(customerId) {
+  const variant = actorVariant(customerId);
+  return /^[a-e]$/.test(variant) ? 'D1-OFFICE-' + variant.toUpperCase() : customerId;
+}
+
 function officeActorFrame(customerId) {
+  customerId = officeFrameId(customerId);
   const base = ['a', 'b'].includes(d1OfficeCustomerVariant(customerId))
     ? EXTRA_ACTOR_FRAME.officeFullBody
     : EXTRA_ACTOR_FRAME.officePortrait;
@@ -869,6 +981,13 @@ let lastBusinessFrameAt = null;
 let finalizing = false;
 let settlementSaveError = false;
 let resultFocusState = null;
+const shopClosing = createShopClosing({
+  dayId: serviceDay,
+  manifest: runtimeAssets.manifest,
+  reducedMotion: () => presentationSettings.reducedMotion || grillReducedMotion.matches,
+  playSound: sfx,
+  onSkip: renderBusiness,
+});
 let departureCutsceneActive = false;
 let activeStoryCustomerId = null;
 let storyReturnScreenId = (restoredFirstOrderRuntime?.business?.guestStory?.active
@@ -899,9 +1018,10 @@ function dispatchBusiness(type, fields = {}, intentId = nextIntentId(type)) {
 }
 
 const guestStoryUi = createGuestStoryUi({
+  expectedGuest: opening?.expected,
   dayId: ACTIVE_DAY_ID,
   getBusiness: () => businessPort?.runtime?.getState(),
-  getFlags: () => businessSession?.bridge?.getState()?.story?.flagIds ?? [],
+  getCampaign: () => businessSession?.bridge?.getState(),
   saveProgress: progress => {
     businessPort?.runtime?.setGuestStoryProgress(progress);
     persistFirstOrderRuntime();
@@ -914,6 +1034,8 @@ const guestStoryUi = createGuestStoryUi({
     if (active && !departureCutsceneActive) storyReturnScreenId ??= director.activeScreenId();
     departureCutsceneActive = active;
     activeStoryCustomerId = scene?.customerId ?? null;
+    const departure = businessView()?.seats.find(seat => seat.customerId === activeStoryCustomerId);
+    el('guestDepartureReason').textContent = departureMessage(departure?.departureCause, departure?.groupId);
     if (active) {
       const now = performance.now();
       director.request('SCR-SVC-CUSTOMERS', now);
@@ -940,6 +1062,26 @@ function restoreStoryWorkstation() {
   persistFirstOrderRuntime();
 }
 
+function presentNightIncident() {
+  if (!(serviceNumber >= 7) || !gameplayPresented || runtimeIsSuspended() || !businessPort
+    || pendingServe || cleanupSeatId || departureCutsceneActive || guestStoryUi.hasDeferred()
+    || director.controlsLocked() || assemblyTarePointerId != null || activeDrinkLeverDrag
+    || highballStation.view().activeLiquid || instantStation.view().phase !== 'idle') return;
+  const runtime = businessPort.runtime;
+  const scene = runtime.nightScene();
+  if (!scene) return;
+  setRuntimeSuspended('night-incident', true);
+  showNightIncident({
+    scene, choice: runtime.getState().nightIncident.choice,
+    onChoose: index => runtime.decideNight(index, persistFirstOrderRuntime),
+    onClose: () => {
+      runtime.closeNight();
+      setRuntimeSuspended('night-incident', false);
+      persistFirstOrderRuntime();
+    },
+  });
+}
+
 function advanceBusinessRuntime(deltaMs, { showDepartureCutscene = true } = {}) {
   if (showDepartureCutscene && guestStoryUi.hasDeferred()) {
     // 대화를 기다리는 손님만 먼저 퇴장·삭제되지 않도록 접객 시계는 잠시 기다린다.
@@ -949,10 +1091,18 @@ function advanceBusinessRuntime(deltaMs, { showDepartureCutscene = true } = {}) 
   }
   const before = businessView();
   const result = businessPort?.advance(deltaMs) ?? { ok: false };
+  const expirations = result.view?.serviceHistory.slice(before?.serviceHistory.length)
+    .filter(entry => entry.endReason === 'patience') ?? [];
+  if (expirations.length) {
+    persistFirstOrderRuntime();
+    showHint(expirations.map(entry =>
+      `${serviceGuestLabel(entry)} · ${departureMessage(entry.endReason, entry.groupId)}`).join(' / '));
+  }
   if (showDepartureCutscene) {
-    const departed = businessView()?.seats.filter(seat => seat.phase === 'leaving'
+    const departed = result.view?.seats.filter(seat => seat.phase === 'leaving'
       && before?.seats.some(previous => previous.customerId === seat.customerId && previous.phase !== 'leaving')) ?? [];
     guestStoryUi.openMany('departure', departed.map(seat => seat.customerId));
+    presentNightIncident();
   }
   businessRenderDue = true;
   return result;
@@ -967,134 +1117,179 @@ function seatCanReceiveSelected(seat, selected = dock.selected()) {
   return Boolean(selected && canServeD1MenuToSeat(seat, selected));
 }
 
+function serviceGuestLabel(visit) {
+  return storyGuestForCustomer(visit.customerId)?.name
+    ?? `${visualSeatIds(R).indexOf(visit.seatId) + 1}번 손님`;
+}
+
+function departureMessage(reason, groupId) {
+  const cause = reason === 'patience' ? '시간 초과' : reason === 'fail-quality' ? '실패 등급 메뉴를 냈어요' : '';
+  return cause ? `${cause} · ${groupId ? '일행 모두 ' : '손님 '}이탈 · 명성 −1` : '';
+}
+
+function serviceMenuLabel(item) {
+  const menu = skewerLabel(item.menuId, item.seasoning, true);
+  return [menu, qualityLabel(item.quality)].filter(Boolean).join(' · ');
+}
+
+// 누락된 반응은 영업 기록을 기준으로 다시 읽는다. 좌석의 다음 손님과 분리한다.
+let notedPairs = 0;
+el('guestJournalToggle').addEventListener('click', () => {
+  notedPairs = businessView()?.encounterCount ?? 0;
+  el('guestJournalToggle').removeAttribute('data-new');
+  const history = businessView()?.serviceHistory ?? [];
+  const log = el('serviceHistory');
+  log.hidden = history.length === 0;
+  log.querySelector('ol').replaceChildren(...history.map(entry => {
+    const row = document.createElement('li');
+    const result = departureMessage(entry.endReason, entry.groupId)
+      || (entry.endReason === 'completed' ? '주문 완료' : `${entry.remaining}개 남음`);
+    const menu = entry.menuId ? serviceMenuLabel(entry) : '';
+    row.textContent = [serviceGuestLabel(entry), menu, result].filter(Boolean).join(' · ');
+    row.dataset.endReason = entry.endReason ?? '';
+    return row;
+  }));
+});
+
+// 프레임 사이의 제공도 확정 직전까지 경과한 시간을 먼저 반영한다.
+function updateBusinessClock(now, flush = false) {
+  if (!businessPort || lastBusinessFrameAt === null || runtimeIsSuspended()) return;
+  businessDeltaMs += Math.max(0, now - lastBusinessFrameAt);
+  lastBusinessFrameAt = Math.max(now, lastBusinessFrameAt);
+  if (!flush && businessDeltaMs < 100) return;
+  const delta = businessDeltaMs;
+  businessDeltaMs = 0;
+  advanceBusinessRuntime(delta);
+}
+
 function openServeQuantity(seatId) {
+  if (director.controlsLocked() || runtimeIsSuspended() || pendingServe) return;
   const selected = dock.selected();
   if (!selected) {
-    showHint('요리 서빙대나 음료 픽업대에서 낼 완성품을 고르세요');
+    showHint('서빙대에서 요리를 고르거나 픽업대에서 음료를 고르세요');
     return;
   }
   const seat = seatView(seatId);
   if (!seatCanReceiveSelected(seat, selected)) {
-    showHint(`선택한 ${selected.menu} 주문이 남은 손님을 고르세요`);
+    const targets = businessView().seats.filter(candidate => seatCanReceiveSelected(candidate, selected));
+    showHint(targets.length
+      ? `주문과 달라요 · ${serviceMenuLabel(selected)} → ${targets.map(serviceGuestLabel).join(', ')}`
+      : `지금은 ${serviceMenuLabel(selected)} 주문이 남아 있지 않아요`);
     return;
   }
-  pendingServeSeatId = seatId;
-  const line = seat.remainingItems.find(item => item.menuId === selected.menuId
-    && (item.seasoning === 'tare' ? selected.seasoning === 'tare' : selected.seasoning !== 'tare'));
-  const available = dock.items().filter(item => item.menuId === selected.menuId
-    && item.seasoning === selected.seasoning).length;
-  if (Math.min(line?.remaining ?? 0, available) === 1) {
+  const remaining = seat.remainingItems.reduce((count, line) =>
+    line.menuId === selected.menuId && seasoningMatches(line, selected.seasoning ?? 'none')
+      ? count + line.remaining : count, 0);
+  const fail = selected.quality === 'Fail';
+  const productIds = dock.selectedBatchIds(fail ? 1 : remaining);
+  pendingServe = { seatId, customerId: seat.customerId, orderId: seat.orderId, productIds };
+  if (!fail && productIds.length === 1) {
     confirmServe(false);
     return;
   }
-  persistFirstOrderRuntime();
-  const batch = [selected, ...dock.items().filter(item => item.id !== selected.id
-    && item.menuId === selected.menuId && item.seasoning === selected.seasoning)]
-    .slice(0, Math.min(line?.remaining ?? 0, available));
-  const qualities = new Map();
-  for (const item of batch) {
-    if (item.qualityMode === 'none' || !item.quality) continue;
-    const label = qualityLabel(item.quality);
-    qualities.set(label, (qualities.get(label) ?? 0) + 1);
-  }
-  const breakdown = [...qualities].map(([label, count]) => `${label} ${count}개`).join(' · ');
-  const selectedQuality = selected.quality ? ` · ${qualityLabel(selected.quality)}` : '';
-  const warning = batch.some(item => item.quality === 'Fail') ? ' · 주의: 실패 음식 포함' : '';
-  serveQuantitySummary.textContent = `${selected.menu} → ${seat.customerId === 'REGULAR_TSUKIOKA' ? '츠키오카' : '손님'} · 선택한 1개${selectedQuality} / 모두 제공 ${batch.length}개${breakdown ? ` (${breakdown})` : ''}${warning}`;
+  serveQuantity.dataset.fail = String(fail);
+  el('serveQuantityTitle').textContent = fail ? '실패 등급인데 그대로 내시겠어요?' : '몇 개를 낼까요?';
+  const warning = fail ? ` · 제공하면 ${seat.groupId ? '일행이 모두' : '손님이'} 떠납니다 (명성 −1)` : '';
+  serveQuantitySummary.textContent = `${serviceMenuLabel(selected)} → ${serviceGuestLabel(seat)}${warning}`;
+  serveRetry.hidden = !fail || !unlocks.skewerMenuIds.includes(selected.menuId);
+  serveAll.hidden = productIds.length <= 1;
+  serveAll.textContent = selected.qualityMode === 'none'
+    ? `${productIds.length}개 내기` : `같은 등급 ${productIds.length}개`;
+  serveOne.textContent = fail ? '그래도 1개 내기' : '1개 내기';
   serveQuantity.hidden = false;
-  serveQuantity.querySelector('[data-act="serve-one"]').focus();
+  (fail ? serveCancel : serveOne).focus();
 }
 
 function closeServeQuantity() {
-  pendingServeSeatId = null;
+  pendingServe = null;
   serveQuantity.hidden = true;
 }
 
+function cancelServeQuantity() {
+  closeServeQuantity();
+  dockShelf.querySelector('.dock-card.selected')?.focus({ preventScroll: true });
+}
+
 function confirmServe(all) {
-  const selected = dock.selected();
-  const seat = pendingServeSeatId ? seatView(pendingServeSeatId) : null;
-  if (!selected || !seatCanReceiveSelected(seat, selected)) {
-    closeServeQuantity();
+  if (!pendingServe || runtimeIsSuspended() || director.controlsLocked()) return;
+  const target = pendingServe;
+  closeServeQuantity();
+  updateBusinessClock(performance.now(), true);
+  const before = businessView()?.seats;
+  const seat = before?.find(item => item.seatId === target.seatId);
+  if (seat?.customerId !== target.customerId || seat.orderId !== target.orderId
+    || !seat.canServe || runtimeIsSuspended()) {
+    showHint(departureMessage(seat?.departureCause, seat?.groupId) || '주문이 바뀌어 음식을 내지 않았어요');
     render();
     return;
   }
-  const menuId = selected.menuId ?? menuIdForLabel(selected.menu);
-  const matchingLine = seat.remainingItems.find((item) => (
-    item.menuId === menuId
-    && (item.seasoning === 'tare' ? selected.seasoning === 'tare' : selected.seasoning !== 'tare')
-  ));
-  const remaining = matchingLine?.remaining ?? 0;
-  const available = dock.items().filter((item) => (
-    item.menuId === menuId && item.seasoning === selected.seasoning
-  )).length;
-  const count = all ? Math.min(remaining, available) : Math.min(1, remaining, available);
-  let applied = 0;
-  let lastResult = null;
-  const candidates = [selected, ...dock.items().filter(candidate => candidate.id !== selected.id
-    && candidate.menuId === menuId && candidate.seasoning === selected.seasoning)];
-  for (let index = 0; index < count; index += 1) {
-    const item = candidates[index];
-    if (!item) break;
-    lastResult = dispatchBusiness(D1_UI_INTENT.SERVE_ITEM, {
-      seatId: pendingServeSeatId,
-      menuId: item.menuId,
-      seasoning: item.seasoning ?? null,
-      quality: item.quality,
-    });
-    if (!lastResult.ok || !lastResult.applied) break;
-    dock.consumeId(item.id);
-    applied += 1;
+  const result = dispatchBusiness(D1_UI_INTENT.SERVE_ITEM, {
+    ...target, productIds: all ? target.productIds : target.productIds.slice(0, 1),
+  });
+  if (!result.ok || !result.applied) {
+    render();
+    return;
   }
   persistFirstOrderRuntime();
-  closeServeQuantity();
-  const order = businessView()?.orders.find(order => order.orderId === seat.orderId);
-  const total = order?.lines.reduce((sum, line) => sum + line.quantity, 0) ?? applied;
-  showHint(!applied ? '제공하지 못했습니다 · 손님의 남은 주문을 확인하세요'
-    : lastResult?.completedOrder ? `주문 제공 완료 · 총 ${total}항목` : `${selected.menu} ${applied}개를 드렸습니다`);
+  const count = result.appliedProductIds.length;
+  const served = `${serviceMenuLabel(result.receipts[0])} ${count}개`;
+  const departure = departureMessage(result.endReason, seat.groupId);
+  const recovery = waitRecoveryLabel(seat.orderId, before, result.view.seats);
+  if (departure) showHint(`${served} · ${departure}`);
+  else if (result.completedOrder) {
+    const order = result.view.orders.find(order => order.orderId === target.orderId);
+    const total = order.lines.reduce((sum, line) => sum + line.served, 0);
+    showHint(`주문 제공 완료 · 총 ${total}항목`);
+  } else {
+    const request = result.view.returnRequest;
+    const regular = seat.customerId === STORY_CUSTOMER_ID;
+    const reply = regular && request?.status === 'matched' && request.kind === 'first'
+      ? '츠키오카 “그래, 이 순서야.”' : '';
+    showHint([`${served} 전달 · ${result.remaining}개 남음`, recovery, reply].filter(Boolean).join('  '));
+  }
   render();
-  if (applied && lastResult?.left) guestStoryUi.openMany('departure',
-    (businessView()?.seats ?? []).filter(candidate => candidate.phase === 'leaving').map(candidate => candidate.customerId));
+  showWaitRecovery(seat.seatId, recovery);
+  if (result.left) guestStoryUi.openMany('departure',
+    result.view.seats.filter(candidate => candidate.phase === 'leaving').map(candidate => candidate.customerId));
 }
 
-function acceptGroupOrders(seat) {
-  const view = businessView();
-  const groupSeats = view?.seats.filter((candidate) => (
-    candidate.occupied && candidate.groupId === seat.groupId
-  )) ?? [];
-  if (groupSeats.length < 2 || !groupSeats.every((candidate) => candidate.canOrder)) {
-    showHint('동행이 주문을 고르는 중입니다');
-    return false;
+// 일행의 각 주문을 접수하기 전에 전체 수용량을 확인한다. 한 장부를 공유하면 한 번만 센다.
+function orderRequest(view, seat) {
+  const members = seat.groupId
+    ? view.seats.filter(candidate => candidate.occupied && candidate.groupId === seat.groupId)
+    : [seat];
+  const ready = members.filter(candidate => candidate.canOrder);
+  const orderIds = [...new Set(ready.map(candidate => candidate.orderId))];
+  let block = '';
+  if (seat.groupId && (members.length < 2 || members.some(candidate => candidate.phase === 'thinking'))) {
+    block = '일행이 주문을 고르는 중';
+  } else if (view.limits.activeOrderCount + orderIds.length > view.limits.maxActiveOrders) {
+    block = '앞 주문을 마치는 중';
   }
-  const uniqueOrderIds = [...new Set(groupSeats.map((candidate) => candidate.orderId).filter(Boolean))];
-  if (view.limits.activeOrderCount + uniqueOrderIds.length > view.limits.maxActiveOrders) {
-    showHint('현재 처리 중인 주문을 먼저 마무리하세요');
-    return false;
-  }
-  const results = uniqueOrderIds.map((orderId) => dispatchBusiness(D1_UI_INTENT.ACCEPT_ORDER, {
-    orderId,
-  }));
-  if (!results.every((result) => result.ok && result.applied)) return false;
-  persistFirstOrderRuntime();
-  showHint('그룹 주문 접수');
-  guestStoryUi.openMany('arrival', groupSeats.map(candidate => candidate.customerId));
-  return true;
+  return { ready, orderIds, block };
 }
 
 function activateSeat(seatId) {
-  const seat = seatView(seatId);
+  const view = businessView();
+  const seat = view?.seats.find(candidate => candidate.seatId === seatId);
   if (!seat) return;
   if (seat.canOrder) {
-    if (seat.groupId) {
-      acceptGroupOrders(seat);
+    const { ready, orderIds, block } = orderRequest(view, seat);
+    if (block) {
+      showHint(block);
       return;
     }
-    const result = dispatchBusiness(D1_UI_INTENT.ACCEPT_ORDER, { seatId });
-    if (result.ok) {
-      persistFirstOrderRuntime();
-      showHint(ACTIVE_DAY_ID === 'd6' && seat.orderId === 'D6-ORDER-004'
-        ? '손님 A: 사장님, 맥주하고 사라다 부탁해요.'
-        : `${seat.customerId === 'REGULAR_TSUKIOKA' ? '츠키오카' : '손님'} 주문을 받았습니다`);
-      if (result.applied) guestStoryUi.open('arrival', { customerId: seat.customerId });
+    for (const orderId of orderIds) {
+      const result = dispatchBusiness(D1_UI_INTENT.ACCEPT_ORDER, { orderId });
+      if (!result.ok || !result.applied) return;
+    }
+    persistFirstOrderRuntime();
+    if (seat.groupId) {
+      showHint('그룹 주문 접수');
+      guestStoryUi.openMany('arrival', ready.map(candidate => candidate.customerId));
+    } else {
+      showHint(serviceGuestLabel(seat) + ' · 주문을 받았습니다');
+      guestStoryUi.open('arrival', { customerId: seat.customerId });
     }
   } else if (seat.canServe) {
     openServeQuantity(seatId);
@@ -1114,12 +1309,49 @@ function beginCleanupHold(seatId) {
   return true;
 }
 
-serveQuantity.querySelector('[data-act="serve-one"]').addEventListener('click', () => confirmServe(false));
-serveQuantity.querySelector('[data-act="serve-all"]').addEventListener('click', () => confirmServe(true));
-serveQuantity.querySelector('[data-act="serve-cancel"]').addEventListener('click', () => { closeServeQuantity(); render(); });
+serveOne.addEventListener('click', () => confirmServe(false));
+serveAll.addEventListener('click', () => confirmServe(true));
+// 실패한 꼬치를 버리거나 주문을 소모하지 않고 해당 작업대로만 이동한다.
+serveRetry.addEventListener('click', () => {
+  const item = dock.selected();
+  if (!pendingServe || runtimeIsSuspended() || director.controlsLocked()
+    || !item || item.id !== pendingServe.productIds[0] || item.quality !== 'Fail'
+    || !unlocks.skewerMenuIds.includes(item.menuId)) return;
+  const target = pendingServe;
+  closeServeQuantity();
+  updateBusinessClock(performance.now(), true);
+  const seat = seatView(target.seatId);
+  if (seat?.orderId !== target.orderId || !seatCanReceiveSelected(seat, item) || runtimeIsSuspended()) {
+    render();
+    return;
+  }
+  const selected = cook.selectRecipe(item.menuId).ok;
+  dock.select(null);
+  director.request('SCR-SVC-ASSEMBLY', performance.now());
+  showHint(selected ? skewerLabel(item.menuId, item.seasoning) + ' · 다시 만들어 주세요'
+    : '도마 위의 꼬치부터 옮기거나 한 조각씩 빼 주세요');
+  persistFirstOrderRuntime();
+  render();
+});
+serveCancel.addEventListener('click', cancelServeQuantity);
+el('serveBackdrop').addEventListener('click', cancelServeQuantity);
+serveQuantity.addEventListener('keydown', event => {
+  if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+  if (event.key !== 'Tab') return;
+  const buttons = [...serveQuantity.querySelectorAll('button:not([hidden])')];
+  const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+  if (document.activeElement === edge) {
+    event.preventDefault();
+    (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+  }
+});
 
 const grillCardLayout = grillStatusLayout(activeGrillLayout);
+grillStatusLayer.dataset.slots = String(SLOT_KEYS.length);
+grillStatusLayer.dataset.expanded = String(SLOT_KEYS.length >= 4);
 const grillStatusEls = SLOT_KEYS.map((_, index) => {
+  const navStatus = document.createElement('span');
+  navStatus.dataset.testid = `grill-nav-slot-${index}`;
   const card = document.createElement('article');
   card.className = 'grill-slot-status';
   card.tabIndex = 0;
@@ -1128,10 +1360,7 @@ const grillStatusEls = SLOT_KEYS.map((_, index) => {
   card.setAttribute('aria-keyshortcuts', String(index + 1));
   card.title = `클릭 또는 숫자 ${index + 1}: 뒤집기 / 꺼내기`;
   card.hidden = true;
-  const placement = grillCardLayout[index];
-  card.style.left = `${placement.center * 100}vw`;
-  card.style.top = `${placement.top * 100}vh`;
-  card.style.width = `${placement.width * 100}vw`;
+  const controls = createGrillControls(card, index, grillCardLayout[index], changeGrillHeat);
   card.innerHTML = `
     <div class="grill-face">
       <span class="grill-face-icon front" aria-hidden="true"><span>○</span></span>
@@ -1142,7 +1371,7 @@ const grillStatusEls = SLOT_KEYS.map((_, index) => {
       <span data-face="back"><i></i><b>뒷면</b><em></em></span>
     </div>
     <p class="grill-action"></p>`;
-  grillStatusLayer.appendChild(card);
+  grillStatusLayer.appendChild(controls.lane);
   card.addEventListener('click', () => clickGrillSlot(index, performance.now()));
   card.addEventListener('keydown', (event) => {
     if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
@@ -1151,6 +1380,9 @@ const grillStatusEls = SLOT_KEYS.map((_, index) => {
   });
   return {
     card,
+    controls,
+    navStatus,
+    highlightUntil: 0,
     icon: card.querySelector('.grill-face-icon'),
     iconGlyph: card.querySelector('.grill-face-icon > span'),
     face: card.querySelector('.grill-face-text'),
@@ -1159,6 +1391,7 @@ const grillStatusEls = SLOT_KEYS.map((_, index) => {
   };
 });
 
+const renderGrillFinishes = createGrillFinishPanel(grillFinishedQualityList, skewerLabel, finishGrillProduct, specialIcons);
 const grillFeedbackLayer = document.createElement('div');
 grillFeedbackLayer.className = 'grill-feedback-layer';
 grillFeedbackLayer.hidden = true;
@@ -1193,8 +1426,7 @@ function elapsedLabel(value) {
 }
 
 function grillStatusCopy(slot) {
-  const menuLabel = MENU_META[slot.menuId]?.label ?? '꼬치';
-  const seasonedLabel = `${slot.seasoning === 'tare' ? '타레' : '소금'} ${menuLabel}`;
+  const seasonedLabel = skewerLabel(slot.menuId, slot.seasoning);
   if (slot.status === 'staged') {
     return {
       face: `${seasonedLabel} · 저장 상태 복구 중`,
@@ -1232,22 +1464,31 @@ function grillStatusCopy(slot) {
   return { face, icon, action };
 }
 
-function updateGrillStatus(now) {
+function updateGrillStatus(now, views) {
   const onGrill = director.activeScreenId() === 'SCR-SVC-GRILL';
+  const returning = onGrill && grillStatusLayer.hidden;
+  const visualNow = visualNowMs(now);
   grillStatusLayer.hidden = !onGrill;
   grillFeedbackLayer.hidden = !onGrill;
-  grillFeedback.forEach(feedback => { feedback.node.hidden = visualNowMs(now) >= feedback.until; });
-  if (!onGrill) return;
-  grillStatusLayer.dataset.slots = String(SLOT_KEYS.length);
-  grillStatusLayer.dataset.expanded = String(SLOT_KEYS.length >= 4);
-  const views = cook.slotViews(now);
+  grillFeedback.forEach(feedback => { feedback.node.hidden = visualNow >= feedback.until; });
+  const urgent = urgentGrillSlot(views);
   views.forEach((slot, index) => {
     const ui = grillStatusEls[index];
+    const craft = grillCraftCopy(slot);
+    const nav = grillNavStatus(slot, craft);
+    const label = `${index + 1} ${nav.text}`;
+    if (ui.navStatus.textContent !== label) ui.navStatus.textContent = label;
+    if (ui.navStatus.dataset.tone !== nav.tone) ui.navStatus.dataset.tone = nav.tone;
+    ui.navStatus.toggleAttribute('data-urgent', urgent === index);
+    if (!onGrill) return;
+    ui.controls.update(slot, urgent === index);
     const active = slot.status !== 'empty';
     ui.card.hidden = !active;
+    if (!nav.action) ui.highlightUntil = 0;
+    else if (returning) ui.highlightUntil = visualNow + 400;
+    ui.card.toggleAttribute('data-nav-return', visualNow < ui.highlightUntil);
     if (!active) return;
     const copy = grillStatusCopy(slot);
-    const craft = grillCraftCopy(slot);
     ui.card.dataset.contactFace = slot.contactFace ?? 'none';
     ui.card.dataset.flipping = String(slot.flipping);
     ui.card.dataset.nextAction = slot.nextAction;
@@ -1258,28 +1499,31 @@ function updateGrillStatus(now) {
     ui.icon.className = `grill-face-icon ${copy.icon.className}`;
     ui.iconGlyph.textContent = copy.icon.symbol;
     ui.face.textContent = `${index + 1} · ${skewerLabel(slot.menuId, slot.seasoning)}`;
-    ui.action.textContent = craft.action;
+    ui.action.textContent = craft.tone === 'burnt' && craft.ready ? '실패 · 내면 손님이 떠나요'
+      : slot.heat === 'warm' ? (craft.ready ? '보온 중 · 꺼내기' : '보온 중') : craft.action;
     const states = ui.faces.map(face => {
       const side = face.dataset.face;
       const state = slot[`${side}Doneness`];
-      const label = slot[`${side}ElapsedSec`] === 0 ? '생것' : GRILL_FACE_COPY[state];
+      const label = slot[`${side}ElapsedSec`] === 0 ? (slot.firstPass ? '두 번째' : '생것') : GRILL_FACE_COPY[state];
       face.dataset.doneness = state;
       face.dataset.contact = String(slot.contactFace === side);
       face.querySelector('em').textContent = label;
       return `${side === 'front' ? '앞면' : '뒷면'} ${label}`;
     });
-    ui.card.setAttribute('aria-label', `${index + 1}번 꼬치. ${copy.face}. ${states.join(', ')}. ${craft.action}. 숫자 ${index + 1} 또는 클릭.`);
+    const signal = urgent === index ? '먼저 확인하세요. ' : '';
+    ui.card.setAttribute('aria-label', `${signal}${index + 1}번 꼬치. ${copy.face}. ${states.join(', ')}. ${ui.action.textContent}. 숫자 ${index + 1} 또는 클릭.`);
   });
 }
 
-const serveTargetButtons = new Map(SEAT_IDS.map((seatId, index) => {
+const serveTargetButtons = new Map(SEAT_IDS.map((seatId) => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'customer-serve-target';
-  button.dataset.testid = `serve-target-${seatId}`;
+  button.id = `serve-target-${seatId}`;
+  button.dataset.testid = button.id;
   button.dataset.seatId = seatId;
   const syncFocusVisual = (focused) => {
-    const bubble = document.querySelector(`[data-testid="bubble-${seatId}"]`);
+    const bubble = document.querySelector(`.order-bubble[data-member-seat-ids~="${seatId}"]`);
     if (bubble) bubble.dataset.seatFocus = String(focused);
     const progress = document.querySelector(`[data-testid="cleanup-progress-${seatId}"]`);
     if (progress) progress.dataset.seatFocus = String(focused);
@@ -1287,6 +1531,7 @@ const serveTargetButtons = new Map(SEAT_IDS.map((seatId, index) => {
   button.addEventListener('focus', () => syncFocusVisual(true));
   button.addEventListener('blur', () => syncFocusVisual(false));
   button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
     if (!seatView(seatId)?.cleanupNeeded) return;
     if (beginCleanupHold(seatId)) {
       button.setPointerCapture?.(event.pointerId);
@@ -1294,7 +1539,12 @@ const serveTargetButtons = new Map(SEAT_IDS.map((seatId, index) => {
     }
   });
   button.addEventListener('keydown', (event) => {
-    if (!['Enter', ' '].includes(event.key) || event.repeat || !seatView(seatId)?.cleanupNeeded) return;
+    if (!['Enter', ' '].includes(event.key)) return;
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (!seatView(seatId)?.cleanupNeeded) return;
     if (beginCleanupHold(seatId)) event.preventDefault();
   });
   button.addEventListener('keyup', (event) => {
@@ -1303,6 +1553,7 @@ const serveTargetButtons = new Map(SEAT_IDS.map((seatId, index) => {
     releaseCleanupHold();
   });
   button.addEventListener('click', (event) => {
+    if (director.controlsLocked() || pendingServe || event.detail > 1) return;
     // 정리는 click이 아니라 hold로만 진행한다. pointerup 뒤 생성되는 click이
     // 다시 좌석 안내를 띄우지 않도록 여기서 소비한다.
     if (seatView(seatId)?.cleanupNeeded) {
@@ -1318,14 +1569,13 @@ const serveTargetButtons = new Map(SEAT_IDS.map((seatId, index) => {
   cleanupProgress.dataset.active = 'false';
   cleanupProgress.hidden = true;
   cleanupProgress.setAttribute('role', 'progressbar');
-  cleanupProgress.setAttribute('aria-label', `${index + 1}번 좌석 정리 진행`);
   cleanupProgress.setAttribute('aria-valuemin', '0');
   cleanupProgress.setAttribute('aria-valuemax', '100');
   cleanupProgress.setAttribute('aria-valuenow', '0');
   cleanupProgress.innerHTML = '<span class="customer-cleanup-progress__label">정리</span>';
   customerServeTargets.appendChild(button);
   customerServeTargets.appendChild(cleanupProgress);
-  return [seatId, { button, cleanupProgress, index }];
+  return [seatId, { button, cleanupProgress }];
 }));
 
 function renderPreparedSelection() {
@@ -1334,8 +1584,8 @@ function renderPreparedSelection() {
     ? `선택 완성품 · ${selected.menu}${selected.label ? ` · ${qualityLabel(selected.label)}` : ''}`
     : '완성품을 먼저 선택하세요';
   for (const card of el('dockShelf').querySelectorAll('.dock-card')) {
-    const selectedCard = card.dataset.testid === `dock-item-${dock.selectedId()}`;
-    card.setAttribute('aria-pressed', String(selectedCard));
+    const selectedCard = card.dataset.productId === selected?.id;
+    card.draggable = true;
     const menu = card.querySelector('.dock-menu')?.textContent ?? '완성품';
     const quality = card.querySelector('.dock-quality')?.textContent ?? '';
     card.setAttribute('aria-label', `${menu} ${quality} 완성품${selectedCard ? ' · 선택됨' : ''}`);
@@ -1346,28 +1596,43 @@ function renderServeTargets() {
   const onCustomers = director.activeScreenId() === 'SCR-SVC-CUSTOMERS';
   const view = businessView();
   customerServePanel.hidden = !onCustomers || !view?.ready;
+  if (pendingServe) {
+    const seat = view?.seats.find(candidate => candidate.seatId === pendingServe.seatId);
+    if (!onCustomers || !seat?.canServe || seat.customerId !== pendingServe.customerId
+      || seat.orderId !== pendingServe.orderId || dock.selectedId() !== pendingServe.productIds[0]) {
+      cancelServeQuantity();
+    }
+  }
   if (customerServePanel.hidden) return;
   renderPreparedSelection();
   const selected = dock.selected();
+  const seatIds = visualSeatIds(R);
+  const orderingGroups = new Set();
   for (const seatId of SEAT_IDS) {
     const seat = view.seats.find((item) => item.seatId === seatId);
-    const { button, cleanupProgress, index } = serveTargetButtons.get(seatId);
+    const { button, cleanupProgress } = serveTargetButtons.get(seatId);
     button.hidden = !seat;
     if (!seat) { cleanupProgress.hidden = true; continue; }
     const eligible = seatCanReceiveSelected(seat, selected);
     const cleanupNeeded = Boolean(seat?.cleanupNeeded);
-    const canActivate = Boolean(seat?.canOrder || eligible || cleanupNeeded);
-    const seatLabel = `${index + 1}번 좌석`;
-    const customerLabel = seat?.customerId === 'REGULAR_TSUKIOKA'
-      ? '츠키오카'
-      : seat?.occupied ? '손님' : '빈 자리';
-    const remaining = seat?.remainingOrderLabel || '남은 주문 없음';
-    button.disabled = !canActivate;
+    const block = seat.canOrder ? orderRequest(view, seat).block : '';
+    const seatLabel = `${seatIds.indexOf(seatId) + 1}번 좌석`;
+    const customerLabel = seat.occupied ? storyGuestForCustomer(seat.customerId)?.name ?? '손님' : '빈 자리';
+    const wish = requestLabel(seat, view.returnRequest);
+    const remaining = seat.canOrder ? block || (seat.groupId ? '일행 주문 받기' : '주문 받기')
+      : seat.phase === 'thinking' ? '주문 고르는 중'
+      : seat.phase === 'done' ? '받음'
+      : seat.remainingOrderLabel || '남은 주문 없음';
+    button.disabled = !((seat.canOrder && !block) || seat.canServe || cleanupNeeded);
+    // 일행 한 장의 접수만 한 번 탐색하고, 제공 시에는 수령인을 각각 선택할 수 있다.
+    button.tabIndex = seat.canOrder && orderingGroups.has(seat.groupId) ? -1 : 0;
+    if (seat.canOrder && seat.groupId) orderingGroups.add(seat.groupId);
     button.dataset.eligible = String(eligible);
     button.dataset.cleanup = String(cleanupNeeded);
-    button.dataset.remainingMenuIds = (seat?.remainingItems ?? [])
-      .map((item) => item.menuId)
-      .join(',');
+    button.dataset.remainingMenuIds = seat.canServe ? seat.remainingItems.map(item => item.menuId).join(',') : '';
+    const timer = seat.canServe && document.querySelector(`.order-bubble[data-member-seat-ids~="${seatId}"] .order-time`);
+    if (timer) button.setAttribute('aria-describedby', timer.id);
+    else button.removeAttribute('aria-describedby');
     button.innerHTML = cleanupNeeded
       ? `<strong>${seatLabel} · 정리 필요</strong><span>3초 동안 눌러 정리</span>`
       : `<strong>${seatLabel} · ${customerLabel}</strong><span>${remaining}</span>`;
@@ -1375,13 +1640,14 @@ function renderServeTargets() {
       'aria-label',
       cleanupNeeded
         ? `${seatLabel}. 정리 필요. 3초 동안 눌러 정리하세요.`
-        : `${seatLabel} ${customerLabel}. ${remaining}.${seat?.canOrder ? ' 주문 접수 가능.' : ''}${eligible ? ` 선택한 ${selected.menu} 제공 가능.` : ''}`,
+        : `${seatLabel} ${customerLabel}. ${wish ? wish + '. ' : ''}${remaining}.${eligible ? ` 선택한 ${selected.menu} 제공 가능.` : ''}`,
     );
     const progress = Math.max(0, Math.min(1, seat?.cleanupProgress ?? 0));
     const active = cleanupSeatId === seatId;
     cleanupProgress.hidden = !cleanupNeeded;
     cleanupProgress.dataset.active = String(active);
     cleanupProgress.style.setProperty('--cleanup-progress', String(progress));
+    cleanupProgress.setAttribute('aria-label', `${seatLabel} 정리 진행`);
     cleanupProgress.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
     cleanupProgress.querySelector('.customer-cleanup-progress__label').textContent = '정리';
   }
@@ -1411,13 +1677,34 @@ const dockObserver = new MutationObserver(() => {
   syncCustomers();
 });
 dockObserver.observe(el('dockShelf'), { childList: true, subtree: true });
-el('dockShelf').addEventListener('click', (event) => {
-  const card = event.target.closest('.dock-card');
-  if (!card) return;
-  const selected = dock.selected();
-  if (!selected) return;
+dockShelf.addEventListener('click', event => {
+  if (!event.target.closest('.dock-card')) dock.select(null);
   persistFirstOrderRuntime();
   render();
+});
+
+dockShelf.addEventListener('dragstart', event => {
+  const card = event.target.closest('.dock-card');
+  if (!card || director.controlsLocked() || pendingServe) {
+    event.preventDefault();
+    return;
+  }
+  draggingProductId = card.dataset.productId;
+  dock.select(draggingProductId);
+  event.dataTransfer.setData('text/plain', draggingProductId);
+  event.dataTransfer.effectAllowed = 'move';
+  render();
+});
+dockShelf.addEventListener('dragend', () => { draggingProductId = null; });
+customerServeTargets.addEventListener('dragover', event => {
+  if (draggingProductId && event.target.closest('.customer-serve-target')) event.preventDefault();
+});
+customerServeTargets.addEventListener('drop', event => {
+  const seatId = event.target.closest('.customer-serve-target')?.dataset.seatId;
+  if (!seatId || !draggingProductId || dock.selectedId() !== draggingProductId) return;
+  event.preventDefault();
+  draggingProductId = null;
+  openServeQuantity(seatId);
 });
 
 function syncRiskCount(now = performance.now()) {
@@ -1430,37 +1717,87 @@ function syncRiskCount(now = performance.now()) {
   if (result.ok) reportedRiskCount = riskCount;
 }
 
-// ── 더미 오브젝트 이름표 ──────────────────────────────────────
+// ── 조리 도구와 재료함 이름표 ──────────────────────────────────
+const INGREDIENT_TRAYS = {
+  binChicken: INGREDIENT.CHICKEN,
+  binLeek: INGREDIENT.LEEK,
+  binTorikawa: INGREDIENT.FOLDED_CHICKEN_SKIN,
+};
 const OBJECT_LABELS = {
-  workbench: '조립대', binChicken: '닭', binLeek: '파', jigSkewer: '완성 꼬치',
+  ...Object.fromEntries(Object.entries(INGREDIENT_TRAYS).map(([key, id]) => [key, ingredientName(id)])),
+  jigSkewer: '완성 꼬치 눌러 옮기기 →',
   grillBody: '숯불 그릴', grillWaitTray: '대기', grillFinishedTray: '완료 트레이 (개발)',
   drinkTower: '맥주 타워', glassRack: '빈 잔',
   drinkLeverDrag: '레버',
 };
-OBJECT_LABELS.binTorikawa = '닭껍질';
-const LABEL_UP = { workbench: 74, grillBody: 74, drinkTower: 46, glassRack: 24 };
+const LABEL_UP = { grillBody: 74, drinkTower: 46, glassRack: 24 };
 const labelEls = {};
 for (const [key, text] of Object.entries(OBJECT_LABELS)) {
-  const span = document.createElement('span');
+  const ingredient = INGREDIENT_TRAYS[key];
+  const span = document.createElement(ingredient || key === 'jigSkewer' ? 'button' : 'span');
   span.className = 'obj-label';
+  if (ingredient) {
+    span.classList.add('ingredient-tray');
+    assemblyControls.bind(span, ingredient);
+  } else if (key === 'jigSkewer') {
+    span.type = 'button';
+    span.addEventListener('click', () => {
+      if (assemblyEnabled()) invokeLockedControl(key);
+    });
+  }
   span.textContent = text;
   span.dataset.testid = `label-${key}`;
   span.hidden = true;
   el('labelLayer').appendChild(span);
   labelEls[key] = span;
 }
+// 재료함 중심을 기준으로 이름표와 그 아래 구획선을 같은 원근으로 배치한다.
+function assemblyCenterX(key) {
+  const { x, width } = OBJECTS[key].rect;
+  return x + width / 2;
+}
+function ingredientZone(id, name, keys) {
+  const span = document.createElement('span');
+  span.className = 'ingredient-zone';
+  span.dataset.zone = id;
+  span.dataset.testid = `ingredient-zone-${id}`;
+  span.textContent = name;
+  span.hidden = true;
+  el('labelLayer').appendChild(span);
+  for (const key of keys) labelEls[key].dataset.zone = id;
+  const centers = keys.map(assemblyCenterX);
+  return { span, left: Math.min(...centers) - .046, right: Math.max(...centers) + .046 };
+}
+const ingredientZones = [
+  ingredientZone('meat', '고기', hasMenu('kawa') ? ['binTorikawa', 'binChicken'] : ['binChicken']),
+  ingredientZone('vegetable', '채소', ['binLeek']),
+];
 function updateLabels() {
   for (const key of Object.keys(OBJECT_LABELS)) {
     const mesh = R.objectMesh[key];
     const span = labelEls[key];
-    if (mesh && mesh.visible) {
-      const p = R.projectToScreen(mesh.position);
-      span.style.left = `${p.x}px`;
-      span.style.top = `${p.y - (LABEL_UP[key] || 0)}px`;
-      span.hidden = false;
-    } else {
+    if (!mesh?.visible || span.dataset.relevant === 'false' || !span.textContent) {
       span.hidden = true;
+      continue;
     }
+    // 재료와 꼬치가 보이도록 조립대 이름표는 클릭 영역 하단에 붙인다.
+    const rect = SCREEN_OF[key] === 'SCR-SVC-ASSEMBLY' ? OBJECTS[key].rect : null;
+    const p = rect
+      ? R.projectScreenPointAtPreset('SCR-SVC-ASSEMBLY', assemblyCenterX(key),
+        INGREDIENT_TRAYS[key] ? .635 : rect.y + rect.height * .75)
+      : R.projectToScreen(mesh.position);
+    span.style.left = `${p.x}px`;
+    span.style.top = `${p.y - (LABEL_UP[key] || 0)}px`;
+    span.hidden = false;
+  }
+  for (const { span, left, right } of ingredientZones) {
+    span.hidden = director.activeScreenId() !== 'SCR-SVC-ASSEMBLY' || Boolean(specialFor(cook.selectedMenuId()));
+    if (span.hidden) continue;
+    const start = R.projectScreenPointAtPreset('SCR-SVC-ASSEMBLY', left, .704);
+    const end = R.projectScreenPointAtPreset('SCR-SVC-ASSEMBLY', right, .704);
+    span.style.left = `${start.x}px`;
+    span.style.top = `${start.y}px`;
+    span.style.width = `${end.x - start.x}px`;
   }
 }
 
@@ -1531,7 +1868,7 @@ function highballActionMessage(reason) {
     'more-liquid-required': '잔을 절반 이상 채워 주세요',
     'pour-active': '따르기를 멈춘 뒤 레몬을 올리세요',
     'both-liquids-required': '위스키와 탄산수를 모두 따라 주세요',
-    'overflow-decision-required': '넘친 잔을 계속 쓸지 먼저 정하세요',
+    'overflow-decision-required': '넘친 잔을 버릴지 그대로 쓸지 골라 주세요',
   }[reason] ?? '지금은 그 조작을 할 수 없어요';
 }
 
@@ -1646,17 +1983,26 @@ el('highballLemon').addEventListener('click', () => {
 });
 highballOverflow.querySelector('[data-highball-act="serve-low"]').addEventListener('click', () => {
   const result = highballStation.acceptOverflow();
-  if (!result.ok) { showHint('두 재료가 모두 필요합니다 · 버리고 다시 만들어 주세요'); return; }
+  if (!result.ok) { showHint('위스키와 탄산수가 모두 필요해요 · 버리고 다시 만드세요'); return; }
   persistFirstOrderRuntime();
-  showHint('낮은 품질로 계속합니다 · 레몬을 올려 마무리하세요');
+  showHint('실패 등급 · 레몬을 올린 뒤 잔을 눌러 보관하세요');
   render();
 });
 highballOverflow.querySelector('[data-highball-act="discard"]').addEventListener('click', () => {
   highballStation.discard();
   persistFirstOrderRuntime();
-  showHint('하이볼 잔을 폐기했어요');
+  showHint('하이볼을 버렸어요');
   render();
 });
+
+function highballAdvice(state) {
+  const { expectedQuality, add } = state.adjustment;
+  const expected = expectedQuality ? '예상 ' + qualityLabel(expectedQuality) + ' · ' : '';
+  if (!add) return expected + (state.activeLiquid ? '여기서 멈추세요' : '레몬을 올리세요');
+  if (state.activeLiquid && add !== state.activeLiquid) return expected + '멈추고 병을 바꾸세요';
+  if (state.fillRatio > .95) return expected + (add === 'whiskey' ? '위스키만 살짝' : '탄산수만 살짝');
+  return expected + (add === 'whiskey' ? '위스키를 더 따르세요' : '탄산수를 더 따르세요');
+}
 
 function updateHighballPanel(show) {
   const state = highballStation.view();
@@ -1705,10 +2051,10 @@ function updateHighballPanel(show) {
   highballOverflow.hidden = !state.overflow && !strandedOverflow;
   highballOverflow.querySelector('[data-highball-act="serve-low"]').disabled = !state.canAcceptOverflow;
   highballOverflow.querySelector('strong').textContent = state.whiskeyUnits > 0 && state.sodaUnits > 0
-    ? '잔이 넘쳤어요 · 계속하거나 다시 만들 수 있어요'
-    : '한 재료로 잔이 찼어요 · 버리고 다시 만들어 주세요';
-  highballGuide.classList.toggle('is-overflow', state.overflow);
-  highballHint.hidden = state.overflow;
+    ? '잔이 넘쳤어요. 실패 등급이라 이대로 내면 손님이 떠나요.'
+    : '한 가지만 따르다 잔이 찼어요 · 버리고 다시 만드세요';
+  highballGuide.classList.toggle('is-overflow', !highballOverflow.hidden);
+  highballHint.hidden = !highballOverflow.hidden;
   // 완성 잔이 올라와 있으면 같은 자리가 '픽업대에 올리기' 버튼이 된다.
   const readyToPick = state.canPickUp === true;
   el('highballPickup').hidden = !readyToPick;
@@ -1716,19 +2062,14 @@ function updateHighballPanel(show) {
   el('highballIce').disabled = readyToPick || !state.glassPlaced || state.iceAdded;
   el('highballLemon').disabled = !state.canAddLemon;
   updateHighballGauge(state);
-  highballHint.textContent = readyToPick
+  const hint = readyToPick
     ? `${qualityLabel(state.readyQuality)} 하이볼 완성 · 잔을 눌러 픽업대에 올리세요`
-    : state.activeLiquid === 'whiskey'
-      ? '위스키 따르는 중'
-      : state.activeLiquid === 'soda'
-        ? '탄산수 따르는 중'
-        : !state.glassPlaced
-          ? '빈 잔을 가져오세요'
-          : !state.iceAdded
-            ? '얼음을 넣으세요'
-            : state.canAddLemon
-              ? '비율을 살피고 레몬으로 마무리하세요'
-              : '위스키와 탄산수 병을 눌러 따르세요';
+    : !state.glassPlaced ? '빈 잔을 가져오세요'
+    : !state.iceAdded ? '얼음을 넣으세요'
+    : state.overflowAccepted ? '실패 등급 · 레몬을 올려 마무리하세요'
+    : state.adjustment ? highballAdvice(state) : '위스키와 탄산수 병을 눌러 따르세요';
+  if (highballHint.textContent !== hint) highballHint.textContent = hint;
+  highballHint.dataset.expected = state.adjustment?.expectedQuality ?? '';
 }
 
 // 지금까지 따라진 양을 생맥주 잔 게이지와 같은 방식으로 보여준다.
@@ -1742,7 +2083,7 @@ function updateHighballGauge(state) {
   highballGaugeSoda.style.bottom = `${whiskeyPercent.toFixed(2)}%`;
   highballReadout.textContent = `위스키 ${state.whiskeyUnits.toFixed(1)} · 탄산수 ${state.sodaUnits.toFixed(1)}`
     + `${state.whiskeyUnits > 0 ? ` · 비율 1:${(state.sodaUnits / state.whiskeyUnits).toFixed(1)}` : ''}`;
-  const quality = state.overflow ? 'Fail' : state.readyQuality;
+  const quality = state.overflow || state.overflowAccepted ? 'Fail' : state.readyQuality;
   highballStamp.hidden = !quality;
   if (quality) {
     highballStamp.textContent = state.overflow ? '넘침' : qualityLabel(quality);
@@ -1766,18 +2107,25 @@ function updateHighballSceneMotion(activeScreen) {
   highballPanel.classList.remove('is-scene-leaving');
 }
 
-function beerGuideMessage(state, combined) {
-  if (!combined) return '중립 레버를 아래로 드래그=맥주 · 위로 드래그=거품';
+function beerGuideMessage(state) {
   if (!glassPlaced) return '빈 잔을 놓으세요';
+  if (state.overflow) return '잔이 넘쳤어요. 실패 등급이라 이대로 내면 손님이 떠나요.';
   if (state.active === 'beer') return '맥주 따르는 중';
   if (state.active === 'foam') return '거품 올리는 중';
-  if (state.phase === 'ready') return '비율이 맞았어요 · 완성하세요';
-  return '레버로 비율을 맞추세요';
+  if (state.phase !== 'ready') return '레버를 내리면 맥주, 올리면 거품';
+  const expected = `예상 ${qualityLabel(state.expectedQuality)}`;
+  if (state.beerOk && state.foamOk) return `비율이 맞았어요 · ${expected}`;
+  if (!state.canFinish) return `맥주를 더 채우세요 · ${state.foamSec ? '' : '거품 없음 · '}${expected}`;
+  if (!state.foamSec) return `거품을 더할 수 있어요 · ${expected}`;
+  const message = !state.beerOk
+    ? state.beerSec < DRINK.beerRange[0] ? '맥주가 적어요' : '맥주가 많아요'
+    : state.foamSec < DRINK.foamRange[0] ? '거품이 적어요' : '거품이 많아요';
+  return `${message} · ${expected}`;
 }
 
 function updateDrinkPanel(activeScreen, now = performance.now()) {
   const onDrinkScreen = activeScreen === 'SCR-SVC-DRINK';
-  const combined = ['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID);
+  const combined = hasMenu('highball');
   drinkPanel.classList.toggle('is-d4', combined);
   R.setObjectEnabled?.('drinkStation', true);
   R.setObjectEnabled?.('drinkGlassDeck', true);
@@ -1792,7 +2140,8 @@ function updateDrinkPanel(activeScreen, now = performance.now()) {
   if (combined) updateHighballSceneMotion(activeScreen);
   const s = pour.state();
   const visualFill = drinkVisualFill(s);
-  beerHint.textContent = beerGuideMessage(s, combined);
+  const guide = beerGuideMessage(s);
+  if (beerHint.textContent !== guide) beerHint.textContent = guide;
   beerPanel.classList.toggle('is-overflow', s.phase === 'overflow');
   beerLiquid?.setState({
     beerFill: visualFill.beerFill,
@@ -1816,31 +2165,40 @@ function updateDrinkPanel(activeScreen, now = performance.now()) {
   if (s.phase === 'overflow') { stampEl.hidden = false; stampEl.textContent = '넘침'; stampEl.className = 'stamp q-Fail'; }
   else stampEl.hidden = true;
 }
+function storeBeer(quality) {
+  if (!quality) return;
+  dock.add({ menuId: 'beer', menu: '생맥주', quality, zone: 'drink' });
+  glassPlaced = false;
+  pour.reset();
+  persistFirstOrderRuntime();
+  showHint(quality === 'Fail'
+    ? '실패 등급 생맥주를 보관했어요 · 이대로 내면 손님이 떠나요'
+    : `${qualityLabel(quality)} 생맥주를 음료 픽업대에 올렸어요`);
+  render();
+}
+
 function finishDrink() {
-  const q = pour.finish();
-  if (!q) { showHint('맥주를 더 채워 주세요'); return; }
-  if (q) {
-    dock.add({ menuId: 'beer', menu: '생맥주', quality: q, good: q === 'Perfect' || q === 'Good', zone: 'drink' });
-    glassPlaced = false;
-    persistFirstOrderRuntime();
-    showHint('생맥주를 음료 픽업대에 올렸어요');
+  const state = pour.state();
+  if (!state.canFinish) {
+    showHint(beerGuideMessage(state));
+    return;
   }
+  storeBeer(pour.finish());
+}
+
+function discardDrink() {
+  if (!pour.state().overflow) return;
+  pour.discard();
   pour.reset();
+  glassPlaced = false;
+  persistFirstOrderRuntime();
+  showHint('잔을 비웠어요');
   render();
 }
-function serveOverflowLow() {
-  const q = pour.serveOverflow();
-  if (q) {
-    dock.add({ menuId: 'beer', menu: '생맥주', quality: q, good: false, zone: 'drink' });
-    glassPlaced = false;
-    persistFirstOrderRuntime();
-  }
-  pour.reset();
-  render();
-}
-function discardDrink() { pour.discard(); pour.reset(); glassPlaced = false; persistFirstOrderRuntime(); showHint('잔을 폐기했어요'); render(); }
+
 finishBtn.addEventListener('click', finishDrink);
-drinkPanel.querySelector('[data-act="serve-low"]').addEventListener('click', serveOverflowLow);
+drinkPanel.querySelector('.glass').addEventListener('click', finishDrink);
+drinkPanel.querySelector('[data-act="serve-low"]').addEventListener('click', () => storeBeer(pour.serveOverflow()));
 drinkPanel.querySelector('[data-act="discard"]').addEventListener('click', discardDrink);
 
 const instantPanel = el('instantPanel');
@@ -1850,7 +2208,7 @@ const cabbageSaladProgress = el('cabbageSaladProgress');
 const instantMessage = el('instantMessage');
 
 function beginInstantPreparation(now = performance.now()) {
-  if (!['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID) || director.activeScreenId() !== 'SCR-SVC-INSTANT') return false;
+  if (!hasMenu('cabbage-salad') || director.activeScreenId() !== 'SCR-SVC-INSTANT') return false;
   if (!instantStation.begin(now)) return false;
   instantMessage.textContent = '사라다 담는 중';
   cabbageSaladPrepare.classList.add('is-holding');
@@ -1869,7 +2227,7 @@ function releaseInstantPreparation() {
 function cancelInstantPreparation() {
   const changed = instantStation.cancel();
   cabbageSaladPrepare.classList.remove('is-holding');
-  if (changed) instantMessage.textContent = '담기를 취소했습니다 · 처음부터 다시 누르세요';
+  if (changed) instantMessage.textContent = '담기를 멈췄어요 · 처음부터 다시 눌러 주세요';
   return changed;
 }
 
@@ -1899,7 +2257,7 @@ cabbageSaladPrepare.addEventListener('keyup', (event) => {
 });
 
 function updateInstantPanel(activeScreen) {
-  const show = ['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID) && activeScreen === 'SCR-SVC-INSTANT';
+  const show = hasMenu('cabbage-salad') && activeScreen === 'SCR-SVC-INSTANT';
   instantPanel.hidden = !show;
   instantArtScene.hidden = !show;
   const state = instantStation.view();
@@ -1913,21 +2271,24 @@ const slotIndexOf = (key) => SLOT_KEYS.indexOf(key);
 function shouldShow(key) {
   const active = director.activeScreenId();
   if (SCREEN_OF[key] !== active) return false;
-  if (key === 'binChicken' && cook.selectedMenuId() === 'kawa') return false;
-  if (key === 'binTorikawa') return ['d5', 'd6'].includes(ACTIVE_DAY_ID) && cook.selectedMenuId() === 'kawa';
+  if (INGREDIENT_TRAYS[key] && specialFor(cook.selectedMenuId())) return false;
+  if (key === 'binTorikawa') return hasMenu('kawa');
   const si = slotIndexOf(key);
   if (si >= 0) return si < cook.slotCount() && cook.slotViews(performance.now())[si].status !== 'empty';
   return true;
 }
 
 function extraKind(customerId) {
+  const variant = actorVariant(customerId);
+  if (variant === 'solo') return 'solo';
+  if (variant) return 'office';
   if (/^D[1-6]-(OFFICE|COMMUTER)/.test(customerId ?? '')) return 'office';
   if (/^D[1-6]-SOLO/.test(customerId ?? '')) return 'solo';
   return null;
 }
 
 function tsukiokaArtFor(seat, nowMs) {
-  if (!seat) return runtimeAssets.TSUKIOKA_WAITING;
+  if (!seat || seat.departureCause) return runtimeAssets.TSUKIOKA_WAITING;
   const view = businessView();
   // D1 전용 손 프레임에는 네기마·맥주가 이미 그려져 있다. 다른 메뉴로 대체하지 않는다.
   const servedBeer = seatHasServedMenu(view, seat, 'beer');
@@ -1947,6 +2308,10 @@ function tsukiokaArtFor(seat, nowMs) {
 
 
 function updateTsukiokaArt(nowMs = visualNowMs(), resolvedArt = null) {
+  if (seatedTsukioka) {
+    R.setObjectVisible('custTsukioka', false);
+    return null;
+  }
   const view = businessView();
   const seat = view?.seats.find((item) => item.customerId === 'REGULAR_TSUKIOKA');
   const visible = !!seat && director.activeScreenId() === 'SCR-SVC-CUSTOMERS'
@@ -1968,10 +2333,20 @@ function updateTsukiokaArt(nowMs = visualNowMs(), resolvedArt = null) {
   // 손과 테이블에 잔이 한 프레임이라도 중복되는 현상을 막는다.
   R.setSeatBeerVisible(seat.seatId, (
     seatHasServedMenu(view, seat, 'beer') || seatHasServedMenu(view, seat, 'highball')
-  ) && !holdingBeer);
+  ) && !holdingBeer && !seat.departureCause);
   const genericActor = R.seatActorMesh[seat.seatId];
   if (genericActor) genericActor.visible = false;
   return art;
+}
+
+function servedSpecialPlate(view, seat) {
+  if (!todaySpecial || !seatHasServedMenu(view, seat, todaySpecial.id)) return null;
+  // 츠쿠네와 세세리는 주문마다 양념이 다르다. 옛 저장에 수령 내역이 없으면 그 주문의 제공 줄을 읽는다.
+  const receipt = view.serviceHistory?.find(entry => entry.orderId === seat.orderId
+    && entry.customerId === seat.customerId && entry.menuId === todaySpecial.id);
+  const seasoning = receipt?.seasoning ?? view.orders.find(order => order.orderId === seat.orderId)
+    ?.lines.find(line => line.menuId === todaySpecial.id && line.served > 0)?.seasoning ?? todaySpecial.seasoning;
+  return specialImage(todaySpecial.id, undefined, 'plate', seasoning === 'tare');
 }
 
 function syncCustomers() {
@@ -1982,7 +2357,7 @@ function syncCustomers() {
   }
   // D1만 첫 손님 단독 구도를 유지한다. D2 이후 대화는 실제 동석 인물·좌석을 보존한다.
   const onCustomers = director.activeScreenId() === 'SCR-SVC-CUSTOMERS'
-    && !(departureCutsceneActive && ACTIVE_DAY_ID === 'd1' && activeStoryCustomerId === 'REGULAR_TSUKIOKA');
+    && !(!seatedTsukioka && departureCutsceneActive && ACTIVE_DAY_ID === 'd1' && activeStoryCustomerId === 'REGULAR_TSUKIOKA');
   const nowMs = visualNowMs();
   const tsukiokaSeat = seats.find((item) => item.customerId === 'REGULAR_TSUKIOKA');
   // D1 keeps its tutorial composition. Later days use fixed left-to-right seats,
@@ -1999,17 +2374,19 @@ function syncCustomers() {
     const servedMomo = seatHasServedMenu(view, seat, 'momo');
     const servedKawa = seatHasServedMenu(view, seat, 'kawa');
     const servedSalad = seatHasServedMenu(view, seat, 'cabbage-salad');
-    const servedGrilledFood = servedNegima || servedMomo || servedKawa;
+    const specialPlate = servedSpecialPlate(view, seat);
+    const servedGrilledFood = servedNegima || servedMomo || servedKawa || !!specialPlate;
     // 손님 자세는 구운 꼬치를 받았을 때만 먹는 그림으로 바뀐다. 사라다는 접시만 놓인다.
-    const servedSkewer = servedNegima;
+    const servedSkewer = servedNegima && !seat.departureCause;
     const servedHighball = seatHasServedMenu(view, seat, 'highball');
-    const servedBeer = seatHasServedMenu(view, seat, 'beer');
+    const servedBeer = !seat?.departureCause && seatHasServedMenu(view, seat, 'beer');
     const kind = extraKind(seat?.customerId);
+    const portrait = customerPortrait(seat?.customerId);
     const identityArt = storyGuestArt.resolve({ customerId: seat?.customerId, phase: seat?.phase,
       servedNegima: servedSkewer, servedBeer, nowMs });
     const officeArt = kind === 'office'
       ? identityArt ?? resolveD1OfficeCustomerFrame(runtimeAssets.COMMUTER_CUSTOMER, {
-        customerId: seat.customerId,
+        customerId: officeFrameId(seat.customerId),
         phase: seat.phase,
         servedNegima: servedSkewer,
         servedBeer,
@@ -2030,17 +2407,17 @@ function syncCustomers() {
     const soloHoldingBeer = isD1SoloBeerFrame(soloArt) || isD1OfficeBeerFrame(soloArt);
     const storyGuestPresent = departureCutsceneActive && !!seat?.customerId
       && (seat.customerId === activeStoryCustomerId || seat.phase === 'leaving');
-    const customerPresent = storyGuestPresent || (!!seat?.occupied
+    const customerPresent = (storyGuestPresent && !seat.departureCause) || (!!seat?.occupied
       && !seat.cleanupNeeded
       && !['empty', 'leaving', 'cleanup'].includes(seat.phase));
-    const dirtyTable = !storyGuestPresent && Boolean(seat?.cleanupNeeded || seat?.phase === 'leaving');
+    const dirtyTable = (!storyGuestPresent || seat?.departureCause) && Boolean(seat?.cleanupNeeded || seat?.phase === 'leaving');
     R.setSeatPlateUrl(
       seatId,
-      servedKawa && !servedNegima
+      specialPlate ?? (servedKawa && !servedNegima
         ? D5_KAWA_RUNTIME_URLS.servedPlate
         : servedMomo && !servedNegima
           ? D2_MOMO_RUNTIME_URLS.servedPlate
-        : '/assets/core/customer/pr-served-negima-plate-r2-b1.png',
+          : '/assets/core/customer/pr-served-negima-plate-r2-b1.png'),
     );
     R.setSeatFoodLayout(seatId, { grilled: servedGrilledFood, salad: servedSalad });
     R.setSeatPlateVisible(seatId, onCustomers && customerPresent && servedGrilledFood);
@@ -2050,17 +2427,20 @@ function syncCustomers() {
       servedHighball ? D4_MENU_ART_URLS.servedHighball : servedBeerCounterUrl,
     );
     R.setSeatBeerVisible(seatId, onCustomers && customerPresent
-      && (servedBeer || servedHighball) && !tsukiokaHoldingBeer && !officeHoldingBeer && !soloHoldingBeer);
+      && (servedBeer || servedHighball) && (portrait || (!tsukiokaHoldingBeer && !officeHoldingBeer && !soloHoldingBeer)));
     R.setSeatEmptyDishesVisible(seatId, onCustomers && dirtyTable);
     R.setSeatCleanupOverlayVisible(seatId, onCustomers && cleanupSeatId === seatId);
     const target = R.objectMesh[`seatServe:${seatId}`];
     if (target) {
       target.visible = onCustomers && !!seat
-        && (seat.canOrder || seatCanReceiveSelected(seat) || seat.cleanupNeeded);
+        && (seat.canOrder || seat.canServe || seat.cleanupNeeded);
     }
     const actor = R.seatActorMesh[seatId];
     if (actor) {
-      if (seat?.customerId === 'REGULAR_TSUKIOKA' && ACTIVE_DAY_ID !== 'd1') {
+      if (portrait) {
+        R.setSeatActorTexture(seatId, portrait.url);
+        R.setSeatActorFrame(seatId, { portrait });
+      } else if (seat?.customerId === 'REGULAR_TSUKIOKA' && ACTIVE_DAY_ID !== 'd1') {
         R.setSeatActorTexture(seatId, tsukiokaArt.url);
         R.setSeatActorFrame(seatId, { scale: 1, offsetY: 256 / 1080, offsetX: 0.5 - 1086 / 1920 });
       } else if (kind === 'office') {
@@ -2079,7 +2459,6 @@ function syncCustomers() {
     }
     const bubble = document.querySelector(`[data-testid="bubble-${seatId}"]`);
     if (bubble) {
-      bubble.dataset.serveEligible = String(seatCanReceiveSelected(seat));
       if (kind) {
         delete bubble.dataset.placeholder;
         bubble.dataset.componentId = kind === 'office'
@@ -2093,11 +2472,20 @@ function syncCustomers() {
       }
     }
   }
-  customers.apply(seats, { actorsVisible: onCustomers });
+  const displaySeats = visualSeatIds(R).map(seatId => seats.find(seat => seat.seatId === seatId))
+    .filter(Boolean).map(seat => ({
+      ...seat,
+      guestLabel: seat.occupied ? serviceGuestLabel(seat) : '',
+      requestLabel: requestLabel(seat, view.returnRequest),
+      orderTargetId: seat.canOrder ? serveTargetButtons.get(seat.seatId).button.id : null,
+      orderBlock: seat.canOrder ? orderRequest(view, seat).block : '',
+      serveEligible: seatCanReceiveSelected(seat),
+    }));
+  customers.apply(displaySeats, { actorsVisible: onCustomers });
   if (departureCutsceneActive) {
     for (const seat of seats) {
       if ((seat.customerId === activeStoryCustomerId || seat.phase === 'leaving')
-        && !(ACTIVE_DAY_ID === 'd1' && seat.customerId === 'REGULAR_TSUKIOKA')) {
+        && !(!seatedTsukioka && ACTIVE_DAY_ID === 'd1' && seat.customerId === 'REGULAR_TSUKIOKA')) {
         const actor = R.seatActorMesh[seat.seatId];
         if (actor) actor.visible = true;
       }
@@ -2116,9 +2504,10 @@ function render() {
   syncAssemblyVisual();
   renderGrillWaitingControl(views);
   renderGrillFinishedInventory();
+  renderGrillFinishes(cook.pendingFinishes());
   // 클릭 결과를 다음 rAF까지 미루지 않는다. 0.3초 뒤집기 잠금처럼 짧은 상태도
   // 입력과 같은 렌더에서 DOM에 반영돼야 저사양·소형 화면에서도 건너뛰지 않는다.
-  updateGrillStatus(now);
+  updateGrillStatus(now, views);
   for (const key of SLOT_KEYS) {
     const i = slotIndexOf(key);
     const mesh = R.objectMesh[key];
@@ -2130,12 +2519,12 @@ function render() {
 
   el('svcStation').textContent = SCREEN_BY_ID[director.activeScreenId()].name;
   renderReceipts();
-  renderOrderHud();
   renderBusiness();
   updateDrinkPanel(director.activeScreenId());
   updateInstantPanel(director.activeScreenId());
   syncCustomers();
   renderServeTargets();
+  renderOrderHud();
   for (const btn of document.querySelectorAll('.quick-nav button')) {
     const selected = btn.dataset.screen === director.activeScreenId();
     btn.classList.toggle('active', selected);
@@ -2182,9 +2571,9 @@ function setAssemblyTareTint(instance, amount, { ingredientsOnly = false } = {})
 function syncAssemblyVisual() {
   const onAssembly = director.activeScreenId() === 'SCR-SVC-ASSEMBLY';
   const selectedMenuId = cook.selectedMenuId();
-  // learnedMenuIds()는 Set을 돌려준다. includes는 Set에 없다.
-  const torikawaUnlocked = cook.learnedMenuIds().has('kawa');
-  R.setArtAsset('workbench', torikawaUnlocked
+  if (baseBins) baseBins.visible = onAssembly && !specialFor(selectedMenuId);
+  // 닭껍질을 처음 집을 때부터 세 번째 재료함이 있는 도마를 쓴다.
+  R.setArtAsset('workbench', hasMenu('kawa')
     ? COOKING_ART.torikawaAssemblyStation
     : COOKING_ART.assemblyStation);
   const negimaReady = rawNegimaRuntime.status === 'ready';
@@ -2218,6 +2607,7 @@ function syncAssemblyVisual() {
   }
   const waitingItems = cook.waitingItems();
   const waitingProducts = cook.waitingProducts();
+  specialArt?.assembly(onAssembly, progress, waitingProducts);
   assemblyNegimaInstances.tray.forEach((instance, index) => {
     instance.holder.visible = onAssembly && negimaReady && waitingItems[index] === 'negima';
     setAssemblyTareTint(instance, waitingProducts[index]?.seasoning === 'tare' ? 1 : 0);
@@ -2252,12 +2642,12 @@ function assemblyInstanceGeometry(instance) {
 function renderGrillWaitingControl(slotViews) {
   const onGrill = director.activeScreenId() === 'SCR-SVC-GRILL';
   const onCustomers = director.activeScreenId() === 'SCR-SVC-CUSTOMERS';
-  const waitingByMenu = Object.fromEntries(['negima', 'momo', 'kawa'].map((menuId) => [menuId, {
+  const waitingByMenu = Object.fromEntries(Object.keys(grillWaitingActions).map((menuId) => [menuId, {
     salt: cook.waitingCount(menuId, 'salt'),
     tare: cook.waitingCount(menuId, 'tare'),
   }]));
   const hasEmptySlot = slotViews.some((slot) => slot.status === 'empty');
-  const tareUnlocked = ['d3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID);
+  const tareUnlocked = unlocks.tareAvailable;
   grillInventory.hidden = !onGrill;
   // The prepared inventory is shared state, but selecting it is a customer-station action.
   // Keep the stock while hiding the service-counter art from every work station.
@@ -2266,10 +2656,8 @@ function renderGrillWaitingControl(slotViews) {
   const syncCard = (menuId, card, countEl, hintEl) => {
     const counts = waitingByMenu[menuId];
     const count = counts.salt + counts.tare;
-    const label = MENU_META[menuId]?.label ?? '꼬치';
-    card.hidden = menuId === 'kawa'
-      ? !['d5', 'd6'].includes(ACTIVE_DAY_ID)
-      : menuId === 'momo' && ACTIVE_DAY_ID === 'd1';
+    const label = MENU_LABEL[menuId] ?? '꼬치';
+    card.hidden = !unlocks.skewerMenuIds.includes(menuId);
     const disabled = !onGrill || count === 0 || !hasEmptySlot;
     card.classList.toggle('is-disabled', disabled);
     card.dataset.waitingCount = String(count);
@@ -2279,10 +2667,11 @@ function renderGrillWaitingControl(slotViews) {
       ? `조립대에서 ${label}를 완성해 주세요`
       : hasEmptySlot
         ? tareUnlocked ? `소금 ${counts.salt} · 타레 ${counts.tare}` : `소금 ${counts.salt}`
-        : '빈 그릴 칸이 생기면 배치할 수 있습니다';
+        : '그릴에 빈자리가 나면 올릴 수 있어요';
     for (const [seasoning, button] of Object.entries(grillWaitingActions[menuId])) {
       const seasoningCount = counts[seasoning];
-      button.hidden = seasoning === 'tare' && !tareUnlocked;
+      button.hidden = (seasoning === 'tare' && !tareUnlocked)
+        || (card === specialCard && !['both', seasoning].includes(todaySpecial.seasoning));
       button.disabled = disabled || seasoningCount === 0;
       button.dataset.waitingCount = String(seasoningCount);
       grillWaitingActionCounts[menuId][seasoning].textContent = `× ${seasoningCount}`;
@@ -2297,6 +2686,7 @@ function renderGrillWaitingControl(slotViews) {
   syncCard('negima', grillWaitingNegima, grillWaitingNegimaCount, grillWaitingNegimaHint);
   syncCard('momo', grillWaitingMomo, grillWaitingMomoCount, grillWaitingMomoHint);
   syncCard('kawa', grillWaitingKawa, grillWaitingKawaCount, grillWaitingKawaHint);
+  if (specialCard) syncCard(todaySpecial.id, specialCard, el('grillWaitingSpecialCount'), el('grillWaitingSpecialHint'));
 }
 
 const GRILL_QUALITY_ORDER = Object.freeze(['Perfect', 'Good', 'OK', 'Fail']);
@@ -2308,14 +2698,14 @@ const GRILL_QUALITY_LABEL = Object.freeze({
 });
 
 function renderGrillFinishedInventory() {
-  const skewerItems = dock.items().filter((item) => ['negima', 'momo', 'kawa'].includes(item.menuId));
+  const skewerItems = dock.items().filter((item) => unlocks.skewerMenuIds.includes(item.menuId));
   grillFinishedInventoryCount.textContent = `총 ${skewerItems.length}개`;
   grillFinishedQualityList.innerHTML = '';
 
   if (skewerItems.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'grill-inventory-empty';
-    empty.innerHTML = '<strong>완성된 꼬치가 없습니다</strong><span>다 구운 꼬치를 그릴에서 꺼내면 여기에 종류와 품질별로 표시됩니다.</span>';
+    empty.innerHTML = '<strong>아직 다 구운 꼬치가 없어요</strong><span>그릴에서 꺼낸 꼬치는 종류와 품질별로 여기에 모여요.</span>';
     grillFinishedQualityList.appendChild(empty);
     return;
   }
@@ -2323,7 +2713,8 @@ function renderGrillFinishedInventory() {
   const grouped = new Map();
   for (const item of skewerItems) {
     const key = `${item.menu}\u0000${item.label}`;
-    grouped.set(key, (grouped.get(key) ?? 0) + 1);
+    if (!grouped.has(key)) grouped.set(key, { menuId: item.menuId, count: 0 });
+    grouped.get(key).count++;
   }
   const labels = [...grouped.keys()].sort((a, b) => {
     const [aMenu, aQuality] = a.split('\u0000');
@@ -2344,6 +2735,15 @@ function renderGrillFinishedInventory() {
     const marker = document.createElement('span');
     marker.className = 'grill-finished-quality-marker';
     marker.setAttribute('aria-hidden', 'true');
+    card.append(marker);
+    const group = grouped.get(key);
+    const icon = specialIcons[group.menuId];
+    if (icon) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = icon;
+      card.append(image);
+    }
 
     const copy = document.createElement('span');
     copy.className = 'grill-finished-quality-copy';
@@ -2355,8 +2755,8 @@ function renderGrillFinishedInventory() {
 
     const count = document.createElement('strong');
     count.className = 'grill-finished-quality-count';
-    count.textContent = `× ${grouped.get(key)}`;
-    card.append(marker, copy, count);
+    count.textContent = `× ${group.count}`;
+    card.append(copy, count);
     grillFinishedQualityList.appendChild(card);
   }
 }
@@ -2364,84 +2764,62 @@ function renderGrillFinishedInventory() {
 function renderReceipts() {
   const ol = el('receipts');
   ol.innerHTML = '';
-  const idx = cook.assemblyIndex();
-  // 단계 안내는 처음 만드는 메뉴에만. 익힌 뒤에는 비법노트에서 찾아본다.
-  const selectedMenuId = cook.selectedMenuId();
-  const tutorial = selectedMenuId !== 'kawa'
-    && shouldShowAssemblyTutorial(selectedMenuId, cook.learnedMenuIds());
-  ol.dataset.tutorial = String(tutorial);
-  if (tutorial) {
-    cook.currentRecipe().forEach((ing, i) => {
+  const { index, menuId, complete, seasoning, tarePrepared } = cook.assemblyProgress();
+  const recipe = cook.currentRecipe();
+  const learning = !complete && shouldShowAssemblyTutorial(menuId, cook.learnedMenuIds());
+  for (const [key, ingredient] of Object.entries(INGREDIENT_TRAYS)) {
+    labelEls[key].dataset.next = String(learning && !complete && recipe[index] === ingredient);
+  }
+  labelEls.jigSkewer.dataset.relevant = String(complete && (seasoning !== 'tare' || tarePrepared));
+
+  // 같은 부위만 반복하면 수량으로, 재료를 번갈아 끼우면 순서로 보여 준다.
+  const repeated = recipe.every(ingredient => ingredient === recipe[0]);
+  ol.dataset.tutorial = String(learning);
+  if (learning && !repeated) {
+    recipe.forEach((ingredient, i) => {
       const li = document.createElement('li');
-      li.textContent = ing === 'chicken' ? '닭' : ing === 'foldedChickenSkin' ? '닭껍질' : '파';
+      const name = ingredientName(ingredient);
+      const shortName = ingredient === INGREDIENT.LEEK ? '파' : name[0];
+      li.textContent = i < index ? '✓' : i === index ? name : shortName;
       li.dataset.testid = `order-slot-${i}`;
-      if (i < idx) li.classList.add('done');
-      else if (i === idx) li.classList.add('next');
+      li.setAttribute('aria-label', `${i + 1}번째 ${name}${i < index ? ' 완료' : ''}`);
+      if (i < index) li.classList.add('done');
+      if (i === index) {
+        li.classList.add('next');
+        li.setAttribute('aria-current', 'step');
+      }
       ol.appendChild(li);
     });
   }
-  if (selectedMenuId === 'kawa') {
+  if (learning && repeated) {
     const progress = document.createElement('li');
-    progress.textContent = `토리카와 ${idx}/5`;
-    progress.dataset.testid = 'kawa-assembly-progress';
-    progress.style.width = 'auto';
-    progress.style.padding = '0 8px';
+    progress.textContent = `${ingredientName(recipe[0])} ${index}/${recipe.length}`;
+    progress.dataset.testid = `${menuId}-assembly-progress`;
+    progress.className = 'part-count';
     ol.appendChild(progress);
   }
   const w = document.createElement('li');
   const waiting = cook.waitingProducts().map((item) => skewerLabel(item.menuId, item.seasoning));
   const waitingCounts = new Map();
   for (const label of waiting) waitingCounts.set(label, (waitingCounts.get(label) ?? 0) + 1);
-  w.textContent = waiting.length
-    ? [...waitingCounts].map(([label, count]) => `${label} ${count}`).join(' · ')
-    : '대기 0';
   w.dataset.testid = 'wait-count';
-  w.style.width = 'auto';
-  w.style.padding = '0 8px';
+  const stock = [...waitingCounts].map(([label, count]) => `${label} ×${count}`);
+  w.textContent = ['그릴 대기', ...stock].join(' · ');
   ol.appendChild(w);
 }
 function renderOrderHud() {
-  const hud = el('orderHud');
-  const view = businessView();
-  const fragment = document.createDocumentFragment();
-  for (const order of view?.orders ?? []) {
-    if (['completed', 'failed', 'abandoned'].includes(order.status)) continue;
-    const seats = view.seats.filter(seat => seat.orderId === order.orderId);
-    const ticket = document.createElement('section');
-    ticket.className = 'order-ticket';
-    ticket.dataset.orderId = order.orderId;
-    ticket.dataset.urgent = String(seats.some(seat => seat.urgent));
-    const heading = document.createElement('strong');
-    const seatNumbers = seats.map(seat => Number(seat.seatId.split('-').at(-1))).join('·');
-    heading.textContent = seatNumbers + '번 ' + (order.status === 'unaccepted' ? (seats.some(seat => seat.canOrder) ? '주문 받기' : '고르는 중') : '주문');
-    ticket.appendChild(heading);
-    const lines = document.createElement('div');
-    lines.className = 'order-ticket-lines';
-    for (const line of order.lines) {
-      const row = document.createElement('span');
-      row.className = 'oi' + (line.remaining === 0 ? ' done' : '');
-      row.dataset.testid = 'order-' + order.orderId + '-' + line.menuId;
-      const iconUrl = ORDER_ICON[line.menuLabel]
-        ?? ({ 'negima': ORDER_ICON['네기마'], 'highball': D4_MENU_ART_URLS.highballPickup,
-          'cabbage-salad': D4_MENU_ART_URLS.cabbageSaladPlate })[line.menuId];
-      if (iconUrl) {
-        const icon = document.createElement('img'); icon.src = iconUrl; icon.alt = '';
-        row.appendChild(icon);
-      }
-      row.appendChild(document.createTextNode(line.menuLabel + ' ' + line.served + '/' + line.quantity));
-      lines.appendChild(row);
-    }
-    ticket.appendChild(lines);
-    if (order.status !== 'unaccepted') {
-      const meter = document.createElement('progress');
-      meter.max = 1;
-      meter.value = Math.min(...seats.map(seat => seat.waitRatio));
-      meter.setAttribute('aria-label', seatNumbers + '번 손님 남은 대기시간');
-      ticket.appendChild(meter);
-    }
-    fragment.appendChild(ticket);
+  const customers = director.activeScreenId() === 'SCR-SVC-CUSTOMERS';
+  renderStationTickets(customers ? null : businessView(), dock.items(), dock.selectedId(), visualSeatIds(R));
+  if (!customers || !visitTarget) return;
+  const { seatId, orderId, customerId } = visitTarget;
+  visitTarget = null;
+  const seat = businessView()?.seats.find(seat => seat.seatId === seatId);
+  if (seat?.orderId !== orderId || seat.customerId !== customerId) return;
+  serveTargetButtons.get(seatId)?.button.focus({ preventScroll: true });
+  const bubble = el('bubbleLayer').querySelector(`[data-member-seat-ids~="${seatId}"]`);
+  if (!reducedPresentationMotion) {
+    bubble?.animate([{ outline: '4px solid #ffd478' }, { outline: '4px solid transparent' }], { duration: 850 });
   }
-  hud.replaceChildren(fragment);
 }
 
 let previousOccupiedSeatCount = null;
@@ -2451,7 +2829,7 @@ const customerMotion = new Map();
 function updateCustomerMotion(nowMs) {
   const onCustomers = director.activeScreenId() === 'SCR-SVC-CUSTOMERS' && !departureCutsceneActive;
   for (const seat of businessView()?.seats ?? []) {
-    if (ACTIVE_DAY_ID === 'd1' && seat.customerId === 'REGULAR_TSUKIOKA') continue;
+    if (!seatedTsukioka && ACTIVE_DAY_ID === 'd1' && seat.customerId === 'REGULAR_TSUKIOKA') continue;
     const actor = R.seatActorMesh[seat.seatId];
     if (!actor?.userData.restPosition || !actor.material.map) continue;
     let motion = customerMotion.get(seat.seatId);
@@ -2497,10 +2875,9 @@ function syncCustomerAmbience(view) {
   previousOccupiedSeatCount = occupied;
 }
 
-function renderAssemblyTareControl(activeDayFeatureOpen) {
-  const progress = cook.assemblyProgress();
+function renderAssemblyTareControl(activeDayFeatureOpen, progress) {
   const unlocked = activeDayFeatureOpen
-    && ['d3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)
+    && unlocks.tareAvailable
     && director.activeScreenId() === 'SCR-SVC-ASSEMBLY';
   const panel = el('assemblyTarePanel');
   panel.hidden = !unlocked;
@@ -2509,7 +2886,6 @@ function renderAssemblyTareControl(activeDayFeatureOpen) {
     assemblyTarePointerId = null;
     assemblyTareLastZone = null;
     assemblyTarePaintedZones.clear();
-    assemblyTareKeyboardDirections.clear();
     assemblyTareCursor.classList.remove('is-brushing');
     assemblyTareCursor.hidden = true;
     document.body.classList.remove('assembly-tare-cursor-ready');
@@ -2517,7 +2893,9 @@ function renderAssemblyTareControl(activeDayFeatureOpen) {
   }
 
   if (!progress.complete || progress.tarePrepared) assemblyTareModeSelected = false;
-  const ready = progress.complete && !progress.tarePrepared;
+  const special = specialFor(progress.menuId);
+  const saltOrder = special?.seasoning === 'salt' || (progress.prepTrayId != null && progress.seasoning === 'salt');
+  const ready = progress.complete && !progress.tarePrepared && !saltOrder;
   assemblyTarePot.disabled = !ready;
   assemblyTarePot.setAttribute('aria-pressed', String(assemblyTareModeSelected));
   assemblyTarePotArt.src = assemblyTareModeSelected
@@ -2527,13 +2905,13 @@ function renderAssemblyTareControl(activeDayFeatureOpen) {
   document.body.classList.toggle('assembly-tare-cursor-ready', assemblyTareReady());
 
   const status = el('assemblyTareProgress');
-  if (!progress.complete) status.textContent = '꼬치를 먼저 조립하세요';
-  else if (progress.tarePrepared) status.textContent = '타레 도포 완료 · 꼬치를 눌러 이동';
-  else if (assemblyTareModeSelected) status.textContent = '꼬치 위를 한 번 좌우로 칠하세요';
-  else status.textContent = '소금으로 옮기거나 타레를 선택하세요';
-  if (assemblyTarePointerId == null) {
-    updateAssemblyTareCoverage(progress.tarePrepared ? 1 : (progress.tareCoverage ?? 0));
-  }
+  if (saltOrder) status.textContent = special ? `${specialFlavor(special)} 전용` : '소금 주문 · 그대로 이동';
+  else if (progress.tarePrepared) status.textContent = '도포 완료 · 쟁반에 옮기기';
+  else if (assemblyTareModeSelected) status.textContent = `${progress.tareZones.length}/10칸 · 8칸 이상 칠하기`;
+  else if (!progress.complete) status.textContent = special?.seasoning === 'tare' ? '조립 후 타레 필수' : '조립 후 사용';
+  else if (progress.seasoning === 'tare') status.textContent = '타레를 선택해 칠하기';
+  else status.textContent = '그대로 옮기면 소금구이';
+  if (assemblyTarePointerId == null) updateAssemblyTareCoverage(progress.tareZones);
 }
 
 function renderBusiness() {
@@ -2542,18 +2920,19 @@ function renderBusiness() {
   const activeDayFeatureOpen = businessSession?.ok === true
     && businessSession.completed !== true
     && view?.dayId?.toLowerCase() === ACTIVE_DAY_ID;
-  const recipePickerOpen = activeDayFeatureOpen
-    && ['d2', 'd3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)
-    && director.activeScreenId() === 'SCR-SVC-ASSEMBLY';
-  assemblyRecipePicker.hidden = !recipePickerOpen;
-  for (const button of assemblyRecipePicker.querySelectorAll('[data-menu-id]')) {
-    button.hidden = (button.dataset.d3Only === 'true' && !['d3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID))
-      || (button.dataset.d5Only === 'true' && !['d5', 'd6'].includes(ACTIVE_DAY_ID));
-    const selected = button.dataset.menuId === cook.selectedMenuId();
-    button.setAttribute('aria-pressed', String(selected));
-    button.disabled = !selected && (cook.assemblyIndex() > 0 || cook.assemblyComplete());
-  }
-  renderAssemblyTareControl(activeDayFeatureOpen);
+  el('recipeBookToggle').disabled = !activeDayFeatureOpen;
+  const journal = el('guestJournalToggle');
+  journal.toggleAttribute('data-new', view?.encounterCount > notedPairs);
+  journal.title = view?.encounterCount ? '오늘 마주친 단골 ' + view.encounterCount + '쌍' : '손님 기록';
+  const assembly = cook.assemblyProgress();
+  const onAssembly = activeDayFeatureOpen && director.activeScreenId() === 'SCR-SVC-ASSEMBLY';
+  const repeatable = cook.learnedMenuIds().has(assembly.menuId)
+    && cook.currentRecipe().some((cut, i, recipe) => i && cut === recipe[i - 1]);
+  renderSkewerPicker(onAssembly, assembly, repeatable);
+  assemblyControls.render(onAssembly, assembly);
+  renderPrepTray(onAssembly && ['open', 'closing-drain'].includes(view.phase)
+    ? cook.prepOptions(view.orders, dock.items()) : null, assembly);
+  renderAssemblyTareControl(activeDayFeatureOpen, assembly);
   el('businessClock').textContent = view?.clock?.label ?? '--:--';
   const manuallyPaused = runtimeSuspensionReasons.has('manual-pause');
   el('businessPhase').textContent = manuallyPaused
@@ -2566,13 +2945,16 @@ function renderBusiness() {
   const completed = view?.phase === 'complete' || businessSession?.completed;
   const resultVisible = completed || view?.phase === 'settlement';
   const showPost = resultVisible || view?.phase === 'charcoal-down';
+  if (showPost || view?.phase === 'closing-drain') shopClosing.prepare(resultVisible);
+  const playing = shopClosing.playing;
   panel.hidden = !showPost;
   panel.classList.toggle('is-result', resultVisible);
   document.body.classList.toggle('show-stage-result', resultVisible);
-  el('resultDay').textContent = ACTIVE_DAY.label;
-  el('resultSeal').hidden = !resultVisible;
+  el('resultCard').hidden = playing;
+  el('ledgerArt').hidden = !resultVisible || playing;
+  el('resultDay').textContent = dayOrdinalDay(serviceDay) + (resultVisible ? '　·　아키의 장부' : '');
   el('resultRewards').hidden = !resultVisible;
-  el('resultOverlay').hidden = !completed;
+  el('resultOverlay').hidden = !completed || playing;
   el('resultSaveStatus').hidden = !resultVisible || completed;
   action.hidden = resultVisible && !settlementSaveError;
   el('postBusinessSummary').hidden = resultVisible;
@@ -2584,21 +2966,35 @@ function renderBusiness() {
     action.disabled = !view.closing.canLowerCharcoal;
   }
   if (resultVisible) {
-    const saved = businessSession?.bridge?.getState?.()?.economy?.settlements
-      ?.findLast(item => item.dayId === ACTIVE_DAY_ID);
+    const campaign = businessSession?.bridge?.getState?.();
+    const overlay = el('resultOverlay');
+    if (completed && !overlay.dataset.storiesReady) {
+      const stories = relationshipButton(campaign);
+      if (stories) overlay.prepend(stories);
+      overlay.dataset.storiesReady = 'true';
+    }
+    const saved = campaign?.economy?.settlements?.findLast(item => item.dayId === ACTIVE_DAY_ID);
+    // 저장 뒤 다시 연 결과 화면에는 영업 중 상태가 없다. 정산과 함께 기록한 사실만 읽는다.
+    const reflection = ACTIVE_DAY_ID === 'd2'
+      ? tsukiokaReflection(view?.returnRequest ?? savedTsukiokaRequest(campaign?.story?.flagIds))
+      : '';
     const result = stageResult(view?.settlement?.summary, saved);
-    panel.dataset.cleared = String(result.cleared);
-    el('postBusinessTitle').textContent = result.cleared ? '스테이지 클리어!' : '영업 종료';
-    el('resultSeal').textContent = result.cleared ? '✓' : '―';
+    el('resultGuestNote').hidden = !reflection && !result.eveningNote;
+    el('resultGuestName').hidden = !reflection;
+    el('resultGuestText').textContent = reflection || result.eveningNote;
+    el('postBusinessTitle').textContent = '영업 종료';
+    el('resultSales').textContent = result.revenue?.toLocaleString('ko-KR') ?? '—';
+    el('resultTip').textContent = result.tip?.toLocaleString('ko-KR') ?? '—';
     el('resultEarnings').textContent = '+' + result.earnings.toLocaleString('ko-KR');
+    el('resultOrders').textContent = result.orders;
     el('resultReputation').textContent = result.signedReputation;
     el('resultReputation').dataset.negative = String(result.reputation < 0);
     el('resultSaveStatus').textContent = settlementSaveError
       ? '저장하지 못했어요. 다시 시도해 주세요.' : '저장 중…';
     action.textContent = finalizing ? '저장 중…' : '저장 다시 시도';
     action.disabled = finalizing;
-    el('resultMessage').textContent = ACTIVE_DAY.label + ' 영업 완료';
-    el('continueButton').textContent = ACTIVE_DAY_ID === 'd6' ? '후일담 보기' : '다음 날로';
+    el('resultMessage').textContent = dayOrdinalDay(serviceDay) + ' 영업 종료';
+    el('continueButton').textContent = serviceNumber ? '오늘의 만남' : ACTIVE_DAY_ID === 'd6' ? '후일담 보기' : '다음 날로';
     el('continueButton').href = ACTIVE_DAY_ID === 'd6'
       ? './s0-d3.html' : './s0-d3.html?post=' + ACTIVE_DAY_ID;
   }
@@ -2611,38 +3007,42 @@ function renderBusiness() {
   if (resultVisible) {
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-modal', 'true');
-    panel.setAttribute('aria-labelledby', 'postBusinessTitle');
-    const focusState = completed ? 'complete' : settlementSaveError ? 'error' : 'saving';
-    if (focusState !== resultFocusState) {
+    panel.setAttribute('aria-labelledby', playing ? 'closingTitle' : 'postBusinessTitle');
+    const focusState = playing ? 'closing' : completed ? 'complete' : settlementSaveError ? 'error' : 'saving';
+    // 결과로 다시 들어오면 로딩 중 숨겨진 버튼에는 초점을 줄 수 없다.
+    if (gameplayPresented && focusState !== resultFocusState) {
       resultFocusState = focusState;
-      (completed ? el('continueButton') : settlementSaveError ? action : el('postBusinessTitle')).focus();
+      focusResultControl();
     }
   }
 
+}
+
+function focusResultControl() {
+  const target = shopClosing.playing ? 'closingSkip'
+    : !el('resultOverlay').hidden ? 'continueButton'
+    : !el('postBusinessAction').hidden ? 'postBusinessAction' : 'postBusinessTitle';
+  el(target).focus();
 }
 
 // ── 비법노트 ────────────────────────────────────────────────
 function renderRecipeBook() {
   const container = el('recipeBookEntries');
   container.replaceChildren();
-  const menuIds = ['d5', 'd6'].includes(ACTIVE_DAY_ID)
-    ? ['negima', 'momo', 'kawa', 'beer', 'cabbage-salad', 'highball']
-    : ACTIVE_DAY_ID === 'd4'
-      ? ['negima', 'momo', 'beer', 'cabbage-salad', 'highball']
-    : ACTIVE_DAY_ID === 'd1' ? ['negima', 'beer'] : ['negima', 'momo', 'beer'];
+  const menuIds = [...unlocks.menuIds];
   const station = director.activeScreenId();
-  const newMenu = ['d5', 'd6'].includes(ACTIVE_DAY_ID) ? 'kawa' : ACTIVE_DAY_ID === 'd2' ? 'momo' : 'negima';
   const priority = station === 'SCR-SVC-DRINK' ? ['highball', 'beer']
     : station === 'SCR-SVC-INSTANT' ? ['cabbage-salad']
-      : station === 'SCR-SVC-ASSEMBLY' || station === 'SCR-SVC-GRILL' ? [newMenu, 'negima', 'momo', 'kawa']
-        : ACTIVE_DAY_ID === 'd4' ? ['highball', 'cabbage-salad'] : [newMenu];
+      : station === 'SCR-SVC-ASSEMBLY' || station === 'SCR-SVC-GRILL' ? [cook.selectedMenuId(), ...unlocks.skewerMenuIds]
+        : menuIds.filter(id => !previousMenuIds.includes(id));
   menuIds.sort((a, b) => {
     const rank = id => priority.includes(id) ? priority.indexOf(id) : priority.length;
     return rank(a) - rank(b);
   });
   for (const entry of recipeBookEntries({
     menuIds,
-    tareAvailable: ['d3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID),
+    kawaThresholds: cook.menuThresholds('kawa'),
+    tareAvailable: unlocks.tareAvailable,
   })) {
     const article = document.createElement('article');
     article.className = 'recipe-book-entry';
@@ -2676,10 +3076,12 @@ el('recipeBookToggle').addEventListener('click', () => {
 });
 el('recipeBookClose').addEventListener('click', () => setRecipeBookOpen(false));
 window.addEventListener('keydown', (event) => {
+  if (event.target?.closest?.('dialog.alley-book, dialog.night-incident')) return;
   if (event.key !== 'Escape' || event.repeat || departureCutsceneActive || document.body.classList.contains('show-stage-result')) return;
   event.preventDefault();
   if (!el('guestJournal').hidden) guestStoryUi.closeJournal();
   else if (!el('recipeBook').hidden) setRecipeBookOpen(false);
+  else if (pendingServe && !runtimeIsSuspended()) cancelServeQuantity();
   else {
     setRuntimeSuspended('manual-pause', !runtimeSuspensionReasons.has('manual-pause'));
     render();
@@ -2705,7 +3107,7 @@ function hitTest(e) {
   ptr.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(ptr, R.camera);
   const targets = [...CLICKABLE]
-    .map((key) => R.interactionMesh[key] ?? R.objectMesh[key])
+    .map((key) => R.interactionMesh[key] ?? R.objectMesh[key] ?? R.artMesh[key])
     .filter((mesh) => mesh?.visible);
   const hit = raycaster.intersectObjects(targets, false)[0];
   return hit ? hit.object.userData.objectKey : null;
@@ -2735,11 +3137,24 @@ function updateDrinkLeverDrag(e) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (director.controlsLocked()) return;
+  if (e.button !== 0 || (e.pointerType === 'touch' && !e.isPrimary)
+    || runtimeIsSuspended() || director.controlsLocked()) return;
   const key = hitTest(e);
-  if (!key) return;
+  if (!key) {
+    if (director.activeScreenId() === 'SCR-SVC-CUSTOMERS' && dock.selectedId()) {
+      dock.select(null);
+      persistFirstOrderRuntime();
+      render();
+    }
+    return;
+  }
   const now = performance.now();
+  if (key === 'drinkPlacedGlass') {
+    finishDrink();
+    return;
+  }
   if (key === 'drinkLeverDrag') {
+    if (activeDrinkLeverDrag || pour.state().overflow) return;
     if (!glassPlaced) {
       showHint('빈 잔을 먼저 놓으세요');
       render();
@@ -2758,6 +3173,11 @@ canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
+  if (INGREDIENT_TRAYS[key]) {
+    canvas.setPointerCapture?.(e.pointerId);
+    assemblyControls.press(INGREDIENT_TRAYS[key]);
+    return;
+  }
   invokeLockedControl(key, now);
 });
 canvas.addEventListener('pointermove', updateDrinkLeverDrag);
@@ -2773,8 +3193,11 @@ function releaseCleanupHold() {
 }
 
 function releasePointers(e) {
+  assemblyControls.stop();
   const now = performance.now();
-  if (activeDrinkLeverDrag && (!e || e.pointerId === activeDrinkLeverDrag.pointerId)) {
+  const wasPouring = activeDrinkLeverDrag || pour.state().active;
+  if (activeDrinkLeverDrag && e && e.pointerId !== activeDrinkLeverDrag.pointerId) return;
+  if (activeDrinkLeverDrag) {
     setDrinkLeverDragZone(null, now);
     if (canvas.hasPointerCapture?.(activeDrinkLeverDrag.pointerId)) {
       canvas.releasePointerCapture(activeDrinkLeverDrag.pointerId);
@@ -2784,7 +3207,7 @@ function releasePointers(e) {
     pour.release(now);
   }
   R.setObjectTexture?.('drinkStation', COOKING_ART.drinkStation, DRINK_ART_STATE.leverNeutral);
-  persistFirstOrderRuntime();
+  if (wasPouring || cleanupSeatId) persistFirstOrderRuntime();
   releaseCleanupHold();
 }
 window.addEventListener('pointerup', releasePointers);
@@ -2812,6 +3235,7 @@ function setRuntimeSuspended(reason, suspended) {
     cancelInstantPreparation();
     releaseHighballPour(now);
     releasePointers();
+    finishAssemblyTareBrush({});
     cook.pause(now);
     pour.pause(now);
     grillSmoke.pause(now);
@@ -2850,16 +3274,21 @@ function setRuntimeSuspended(reason, suspended) {
 }
 
 function blockSuspendedInput(event) {
+  if (event.target?.closest?.('dialog.alley-book, dialog.night-incident')) return;
   if (!gameplayPresented) {
     if (event.target?.closest?.('#entry-status')) return;
     event.preventDefault(); event.stopImmediatePropagation(); return;
   }
   if (document.body.classList.contains('show-stage-result')) {
-    if (event.key === 'Tab') {
-      const target = !el('resultOverlay').hidden ? el('continueButton')
-        : !el('postBusinessAction').hidden ? el('postBusinessAction') : el('postBusinessTitle');
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
-      target.focus();
+      return;
+    }
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const stories = el('resultOverlay').querySelector('.alley-open');
+      if (stories && document.activeElement === el('continueButton')) stories.focus();
+      else focusResultControl();
       return;
     }
     if (event.target?.closest?.('#postBusinessPanel')) return;
@@ -2898,6 +3327,35 @@ el('runtimePauseResume').addEventListener('click', () => {
 
 const GLASS_RACK_SFX_SEC = 2;
 
+function addIngredient(ingredient) {
+  const result = cook.clickIngredient(ingredient);
+  if (!result.ok) {
+    sfx('SFX-ASM-REJECT');
+    const progress = cook.assemblyProgress();
+    if (result.reason === 'transfer-required') {
+      showHint(progress.seasoning === 'tare' && !progress.tarePrepared
+        ? '붓으로 꼬치 양 끝까지 타레를 고르게 발라 주세요'
+        : '완성한 꼬치를 눌러 오른쪽 쟁반에 옮기세요');
+    } else {
+      showHint(`다음 재료 · ${ingredientName(cook.currentRecipe()[progress.index])}`);
+    }
+    return false;
+  }
+  sfx('SFX-ASM-PIERCE');
+  if (result.completed) {
+    sfx('SFX-ASM-COMPLETE');
+    const special = specialFor(result.menuId);
+    const label = MENU_LABEL[result.menuId];
+    if (special?.seasoning === 'tare') showHint(`${label} · 소스통을 눌러 타레를 발라 주세요`);
+    else if (special?.seasoning === 'salt' || !unlocks.tareAvailable) {
+      showHint(`${label} 완성 · 꼬치를 눌러 오른쪽 쟁반에 옮기세요`);
+    } else showHint(`${label} 조립 완료 · 소금구이는 꼬치를, 타레는 소스통을 누르세요`);
+  }
+  persistFirstOrderRuntime();
+  render();
+  return true;
+}
+
 function handle(key, now) {
   const si = slotIndexOf(key);
   if (si >= 0) { clickGrillSlot(si, now); return; }
@@ -2920,6 +3378,7 @@ function handle(key, now) {
   }
   switch (key) {
     case 'glassRack':
+      if (glassPlaced) { showHint(beerGuideMessage(pour.state())); break; }
       // 납품 음원이 연출보다 길어 잔 하나 놓는 데 계속 울린다. 2초에서 끊는다.
       sfx('SFX-DRINK-GLASS-SET', { maxSec: GLASS_RACK_SFX_SEC });
       sfx('SFX-DRINK-TRAY-TAP', { maxSec: GLASS_RACK_SFX_SEC });
@@ -2929,50 +3388,71 @@ function handle(key, now) {
       break;
     case 'binChicken':
     case 'binTorikawa':
-    case 'binLeek': {
-      const ingredient = key === 'binTorikawa'
-        ? 'foldedChickenSkin'
-        : key === 'binChicken' ? 'chicken' : 'leek';
-      const r = cook.clickIngredient(ingredient);
-      if (!r.ok) {
-        sfx('SFX-ASM-REJECT');
-        showHint(r.reason === 'transfer-required' ? '완성 꼬치를 먼저 옮기세요' : '순서가 달라요');
-      } else {
-        sfx('SFX-ASM-PIERCE');
-        if (r.completed) {
-          sfx('SFX-ASM-COMPLETE');
-          persistFirstOrderRuntime();
-          showHint(['d3', 'd4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)
-            ? `${skewerLabel(r.menuId)} 조립 완료 · 소금은 꼬치를 눌러 이동, 타레는 오른쪽 소스통을 선택하세요`
-            : `${skewerLabel(r.menuId)} 완성 · 꼬치를 눌러 오른쪽 트레이로 옮기세요`);
-        }
-      }
-      break;
-    }
+    case 'binLeek':
+      if (!specialFor(cook.selectedMenuId())) addIngredient(INGREDIENT_TRAYS[key]);
+      return;
     case 'jigSkewer': {
-      const r = cook.transferAssembly();
+      const usingPrep = cook.assemblyProgress().prepTrayId != null;
+      const r = usingPrep ? cook.savePrepChange(cook.transferAssembly, persistFirstOrderRuntime) : cook.transferAssembly();
       if (!r.ok) {
+        if (r.reason === 'save-failed') {
+          showHint('저장하지 못했어요 · 꼬치를 다시 쟁반으로 옮겨 주세요');
+          break;
+        }
         showHint(r.reason === 'tare-brush-required'
-          ? '타레 붓으로 꼬치 전체를 한 번 좌우로 칠해 주세요'
+          ? '붓으로 꼬치 양 끝까지 타레를 고르게 발라 주세요'
           : '아직 완성된 꼬치가 없어요');
       } else {
         assemblyTareModeSelected = false;
         assemblyTarePaintedZones.clear();
-        assemblyTareKeyboardDirections.clear();
-        persistFirstOrderRuntime();
-        showHint(`${skewerLabel(r.menuId, r.seasoning)} · 전달 트레이 이동 완료`);
+        if (!usingPrep) persistFirstOrderRuntime();
+        showHint(`${skewerLabel(r.menuId, r.seasoning)} · 쟁반에 옮겼어요`);
       }
       break;
     }
-    case 'grillFinishedTray':
-      showHint(dock.items().some((item) => ['네기마', '모모'].includes(item.menu))
-        ? '완성 꼬치는 오른쪽 종류·품질별 목록에서 확인할 수 있어요'
-        : '완료된 꼬치가 아직 없어요');
+    case 'grillFinishedTray': {
+      const pending = cook.pendingFinishes()[0];
+      if (pending) showHint(`오른쪽 접시에서 ${pending.finish} 고명을 얹어 주세요`);
+      else showHint(dock.items().some(item => unlocks.skewerMenuIds.includes(item.menuId))
+        ? '다 구운 꼬치는 오른쪽에 종류와 품질별로 모여요'
+        : '아직 다 구운 꼬치가 없어요');
       break;
+    }
     default:
       if (key.startsWith('seatServe:')) activateSeat(key.slice('seatServe:'.length));
       break;
   }
+  render();
+}
+
+function grillControlsReady() {
+  return !runtimeIsSuspended() && !director.controlsLocked() && director.activeScreenId() === 'SCR-SVC-GRILL';
+}
+
+function changeGrillHeat(index, heat, description) {
+  if (!grillControlsReady()) return;
+  const now = performance.now();
+  const result = cook.setSlotHeat(index, heat, now);
+  if (!result.ok) return;
+  persistFirstOrderRuntime();
+  showHint(`${index + 1}번 · ${description}`);
+  render();
+}
+
+function plateGrillProduct(r) {
+  const label = skewerLabel(r.menuId, r.seasoning);
+  sfx(`SFX-JUDGE-${r.quality.grade.toUpperCase()}`, { gain: .65, maxSec: 1.1 });
+  dock.add({ menuId: r.menuId, menu: label, seasoning: r.seasoning, quality: r.quality.grade, good: r.quality.good, zone: 'food' });
+  persistFirstOrderRuntime();
+  showHint(r.quality.grade === 'Fail' ? `${label} · 한쪽이 탔어요. 이대로 내면 손님이 떠나요`
+    : `${label} · ${qualityLabel(r.quality.grade)} · ${r.finish ? r.finish + ' 마무리 완료' : '다 구운 꼬치를 꺼냈어요'}`);
+}
+
+function finishGrillProduct(id) {
+  if (!grillControlsReady()) return;
+  const result = cook.finishProduct(id);
+  if (!result.ok) return;
+  plateGrillProduct(result);
   render();
 }
 
@@ -2982,34 +3462,33 @@ function clickGrillSlot(i, now) {
   }
   const before = cook.slotViews(now)[i];
   const r = cook.clickSlot(i, now);
-  if (r.retrieved) {
-    const menuId = r.menuId ?? 'negima';
-    const label = skewerLabel(menuId, r.seasoning);
-    sfx('SFX-GRILL-RETRIEVE', { maxSec: .8 });
-    sfx(`SFX-JUDGE-${r.quality.grade.toUpperCase()}`, { gain: .65, maxSec: 1.1 });
-    dock.add({ menuId, menu: label, seasoning: r.seasoning ?? null, quality: r.quality.grade, good: r.quality.good, zone: 'food' });
+  if (r.drained) {
     persistFirstOrderRuntime();
-    const resultText = r.quality.grade === 'Perfect' ? '양면 딱 좋게' : r.quality.grade === 'Good' ? '한 면이 조금 과했어요' : '굽기를 다시 살펴보세요';
+    showGrillFeedback(i, '기름을 뺐어요', 'perfect', now);
+    showHint('불꽃이 올라오면 잠깐만 더 구워 바삭해질 때 꺼내세요');
+  } else if (r.needsFinish) {
+    sfx('SFX-GRILL-RETRIEVE', { maxSec: .8 });
+    persistFirstOrderRuntime();
+    showHint(`오른쪽 접시에서 ${r.finish} 고명을 얹어 주세요`);
+    showGrillFeedback(i, `${r.finish} 얹기 →`, 'perfect', now);
+  } else if (r.retrieved) {
+    sfx('SFX-GRILL-RETRIEVE', { maxSec: .8 });
+    plateGrillProduct(r);
+    const resultText = r.quality.grade === 'Fail' ? '내면 손님이 떠나요' : r.quality.grade === 'Perfect' ? '양쪽 다 잘 익었어요' : r.quality.grade === 'Good' ? '한쪽이 조금 많이 익었어요' : '양쪽이 고르게 익었는지 살펴보세요';
     showGrillFeedback(i, `${qualityLabel(r.quality.grade)} · ${resultText}`, r.quality.grade === 'Perfect' ? 'perfect' : 'over', now);
-    showHint(`${label} · ${qualityLabel(r.quality.grade)} · 완성 꼬치에 담았습니다`);
   }
   else if (r.flipped) {
     sfx('SFX-GRILL-FLIP', { maxSec: .5 });
     persistFirstOrderRuntime();
     const faceName = before.contactFace === 'front' ? '앞면' : '뒷면';
-    const text = before.doneness === 'perfect' ? `${faceName} 노릇하게` : before.doneness === 'under' ? `${faceName}은 더 익혀야 해요` : `${faceName} ${GRILL_FACE_COPY[before.doneness]}`;
+    const text = before.doneness === 'perfect' ? `${faceName}이 노릇해졌어요` : before.doneness === 'under' ? `${faceName}은 더 익혀야 해요` : `${faceName} ${GRILL_FACE_COPY[before.doneness]}`;
     showGrillFeedback(i, text, before.doneness, now);
   }
   else if (!r.ok && r.reason === 'not-ready') {
     const view = cook.slotViews(now)[i];
-    const feel = view.doneness === 'perfect'
-      ? '노릇하게 익었습니다'
-      : view.doneness === 'over'
-        ? '많이 익었습니다'
-        : view.doneness === 'burnt'
-          ? '타기 시작했습니다'
-          : '아직 익는 중입니다';
-    showHint(`${feel} · 꼬치의 색을 보고 판단하세요`);
+    showHint(view.crisping ? '기름을 뺀 뒤 잠깐 더 익혀 주세요'
+      : view.contactNumber ? '세세리는 매번 노릇해질 때까지 익혀서 세 번 뒤집으세요'
+        : '아직 익는 중입니다 · 꼬치 색을 살펴보세요');
   }
   syncRiskCount(now);
   render();
@@ -3103,9 +3582,15 @@ const GRILL_CUE_SEC = 2.5;
 let grillCookLoopActive = false;
 let nextGrillCrackleAt = null;
 const previousGrillDoneness = Array(GRILL_SLOT_KEYS.length).fill(null);
+const grillFlareActive = Array(GRILL_SLOT_KEYS.length).fill(false);
+let previousUrgentSlot = -1;
 
 function updateGrillStateCues(views) {
+  const urgent = urgentGrillSlot(views);
+  let flareStarted = false;
   views.forEach((view, index) => {
+    if (view.flare && !grillFlareActive[index]) flareStarted = true;
+    grillFlareActive[index] = view.flare;
     const next = view?.cooking ? view.doneness : null;
     const previous = previousGrillDoneness[index];
     if (next !== previous) {
@@ -3114,6 +3599,10 @@ function updateGrillStateCues(views) {
       previousGrillDoneness[index] = next;
     }
   });
+  if (flareStarted || (urgent >= 0 && urgent !== previousUrgentSlot)) {
+    sfx('SFX-GRILL-CRACKLE-B', { gain: 1, maxSec: .7 });
+  }
+  previousUrgentSlot = urgent;
 }
 
 // 기본 지글거림은 하나만 유지한다. 가장 많이 익은 칸을 기준으로 타닥 단발음의
@@ -3244,11 +3733,13 @@ function updateGrillVisual(now, views = cook.slotViews(now)) {
       }
       kawaInstance.flipPivot.rotation.y = 0;
     }
+    const showSpecial = specialArt?.grill(key, director.activeScreenId() === 'SCR-SVC-GRILL',
+      v, skewerVisibleStage, grillReducedMotion.matches || presentationSettings.reducedMotion);
     // public pgSlot은 visual과 raycast를 한 mesh가 맡으므로 visible=false로 숨기면 입력도 끊긴다.
     // mesh/raycast는 유지하고 color write만 막는다. 승인 평면이 셰이더를 소유한 뒤에는
     // mesh가 raycast 전용이라 항상 막아둔다.
     if (mesh.material) {
-      mesh.material.colorWrite = !(showApprovedSprite || showMomoSprite || showKawaSprite);
+      mesh.material.colorWrite = !(showApprovedSprite || showMomoSprite || showKawaSprite || showSpecial);
       mesh.material.side = THREE.DoubleSide;
     }
     for (const instance of [rawInstance, momoInstance, kawaInstance]) {
@@ -3268,6 +3759,16 @@ function buildQuickNav() {
     b.textContent = s.name;
     b.dataset.screen = s.id;
     b.dataset.testid = `quicknav-${s.id}`;
+    if (s.id === 'SCR-SVC-GRILL') {
+      const status = document.createElement('span');
+      status.id = 'grillNavStatus';
+      const columns = SLOT_KEYS.length === 4 ? 2 : Math.min(3, SLOT_KEYS.length);
+      status.style.setProperty('--grill-columns', columns);
+      status.append(...grillStatusEls.map(ui => ui.navStatus));
+      b.setAttribute('aria-label', s.name);
+      b.setAttribute('aria-describedby', status.id);
+      b.appendChild(status);
+    }
     b.addEventListener('click', () => director.request(s.id, performance.now()));
     nav.appendChild(b);
   }
@@ -3316,11 +3817,14 @@ async function handlePostBusinessAction() {
   const view = businessView();
   if (view?.phase === 'charcoal-down') {
     const result = dispatchBusiness(D1_UI_INTENT.LOWER_CHARCOAL, {
-      disposedPreparedItems: dock.count(),
+      disposedPreparedItems: dock.count() + cook.pendingFinishes().length,
+      learnedSkewers: [...cook.learnedMenuIds()].filter(id => !knownSkewers.has(id)),
     });
     if (result.ok) {
       dock.clear();
+      cook.clearPendingFinishes();
       revealAllSettlementSteps();
+      shopClosing.start(visualNowMs());
       await finalizeBusinessDay();
     }
     render();
@@ -3336,46 +3840,42 @@ el('postBusinessAction').addEventListener('click', handlePostBusinessAction);
 
 async function bootBusinessDay() {
   try {
-    const consumed = ACTIVE_DAY_ID === 'd6'
-      ? await loadD6BusinessDayDefinition()
-      : ACTIVE_DAY_ID === 'd5'
-      ? await loadD5BusinessDayDefinition({ url: D5_BUSINESS_DAY_DEFINITION_URL })
-      : ACTIVE_DAY_ID === 'd4'
-      ? await loadD4BusinessDayDefinition({ url: D4_BUSINESS_DAY_DEFINITION_URL })
-      : ACTIVE_DAY_ID === 'd3'
-      ? await loadD3BusinessDayDefinition({ url: D3_BUSINESS_DAY_DEFINITION_URL, seed: legacyDaySeed, randomizationVersion: 1 })
-      : ACTIVE_DAY_ID === 'd2'
-        ? await loadD2BusinessDayDefinition({ url: D2_BUSINESS_DAY_DEFINITION_URL, seed: legacyDaySeed, randomizationVersion: 1 })
-        : await loadD1BusinessDayReleaseDefinition({ url: D1_BUSINESS_DAY_RELEASE_DEFINITION_URL });
+    if (invalidOpening) throw new Error('손질한 수량과 영업 기록이 다릅니다. 시작 화면에서 저장을 복구해 주세요.');
+    const consumed = await loadBusinessDay({
+      dayId: ACTIVE_DAY_ID, seed: daySeed, randomizationVersion: customerRandomizationVersion,
+      streetVisitor: streetReport(dayState)?.visitor,
+      serviceNumber, specialId: opening?.specialId,
+    });
     if (!consumed.ok) {
       businessBootError = consumed.error;
       businessRenderDue = true;
       render();
       return;
     }
-    if (daySeed !== null && customerRandomizationVersion >= 2) {
-      consumed.definition = createBusinessDayDefinition(
-        randomizeBusinessDayRecord(consumed.definition, { seed: daySeed }),
-        { expectedId: ACTIVE_DAY_ID },
-      );
-    }
-    if (['d4', 'd5', 'd6'].includes(ACTIVE_DAY_ID)) {
+    if (hasMenu('cabbage-salad')) {
       const instantDefinition = consumed.definition.stationProcesses?.instant
         ?.items?.['cabbage-salad'];
-      const highballDefinition = consumed.definition.stationProcesses?.drink
-        ?.workSurfaces?.highball;
       instantStation = createInstantServiceStation({
         holdMs: instantDefinition?.prepareHoldMs,
       });
+    }
+    if (hasMenu('highball')) {
+      const highballDefinition = consumed.definition.stationProcesses?.drink
+        ?.workSurfaces?.highball;
       highballStation = createHighballStation({
         config: highballDefinition,
         snapshot: restoredFirstOrderRuntime?.highball,
       });
     }
-    if (['d5', 'd6'].includes(ACTIVE_DAY_ID)) {
+    if (hasMenu('kawa')) {
       const kawaThresholds = consumed.definition.stationProcesses?.grill
         ?.items?.kawa?.faceThresholdsSec;
       cook.setMenuThresholds('kawa', kawaThresholds);
+    }
+    // 구형 조리대 저장만으로는 새 방문에 완성품을 연결할 수 없다.
+    if (restoredFirstOrderRuntime?.business && restoredFirstOrderRuntime.dock
+      && !dock.restore(restoredFirstOrderRuntime.dock).ok) {
+      throw new Error('완성한 메뉴를 불러오지 못했습니다. 원래 저장 파일은 그대로입니다.');
     }
     const resetDevelopment = resetFirstOrderRuntime;
     businessSession = await createD1BusinessDayBrowserSession({
@@ -3384,6 +3884,7 @@ async function bootBusinessDay() {
       resetDevelopment,
       developmentStartDay,
       businessSnapshot: restoredFirstOrderRuntime?.business,
+      preparedDock: dock,
     });
     if (!businessSession.ok) {
       businessBootError = businessSession.error;
@@ -3424,9 +3925,9 @@ function loop(now) {
   if (runtimeIsSuspended()) return;
   const discarded = cook.tickBurn(now);
   if (discarded.length) {
-    discarded.forEach(index => showGrillFeedback(index, '양면이 타서 폐기', 'burnt', now));
+    discarded.forEach(index => showGrillFeedback(index, '양쪽이 타서 버렸어요', 'burnt', now));
     persistFirstOrderRuntime();
-    showHint('양면이 탄 꼬치를 폐기했어요');
+    showHint('양쪽이 다 탄 꼬치를 버렸어요');
     syncRiskCount(now);
     render();
   }
@@ -3435,6 +3936,7 @@ function loop(now) {
   if (active !== lastActive) {
     cancelInstantPreparation();
     releaseHighballPour(now);
+    if (activeDrinkLeverDrag) releasePointers();
     // 화면마다 따로 그린 평면 아트를 이전 화면 카메라에서 비틀어 보이지 않는다.
     // 목적지 구도로 즉시 맞춘 뒤 짧은 밝기 전환만 적용한다(UI-004).
     R.goToScreen(active, now, 0);
@@ -3444,27 +3946,22 @@ function loop(now) {
     render();
   }
   if (cook.waitingCount() !== lastWaiting) { lastWaiting = cook.waitingCount(); render(); }
-  if (businessPort && lastBusinessFrameAt !== null) {
-    businessDeltaMs += Math.max(0, Math.min(1_000, now - lastBusinessFrameAt));
-    if (businessDeltaMs >= 100) {
-      advanceBusinessRuntime(businessDeltaMs);
-      businessDeltaMs = 0;
-    }
-  }
-  lastBusinessFrameAt = now;
+  updateBusinessClock(now);
   const grillViews = cook.slotViews(now);
   updateGrillVisual(now, grillViews);
   grillSmoke.update(now, grillViews, {
     visible: active === 'SCR-SVC-GRILL',
   });
   const visualNow = visualNowMs(now);
+  if (shopClosing.tick(visualNow)) renderBusiness();
   R.setCleanupOverlayFrame(Math.floor(visualNow / 180));
-  updateGrillStatus(now);
+  updateGrillStatus(now, grillViews);
   pour.tick(now);
+  if (activeDrinkLeverDrag && pour.state().overflow) releasePointers();
   const highballTick = highballStation.tick(now);
   if (highballTick.overflowed) {
     persistFirstOrderRuntime();
-    showHint('잔이 넘쳤어요 · 낮은 품질로 계속하거나 폐기하세요');
+    showHint(highballTick.state.canAcceptOverflow ? '넘친 하이볼을 내면 손님이 떠나요' : '한 가지만 따르다 넘쳤어요 · 버리고 다시 만드세요');
   }
   const instantTick = instantStation.tick(now);
   if (instantTick.completed) {
@@ -3476,7 +3973,7 @@ function loop(now) {
       good: null,
       zone: 'food',
     });
-    instantMessage.textContent = '사라다 한 접시를 준비 목록에 올렸어요';
+    instantMessage.textContent = '사라다 한 접시를 서빙대에 올렸어요';
     persistFirstOrderRuntime();
     showHint('양배추 사라다 한 접시 완성');
   }
@@ -3502,7 +3999,7 @@ async function presentBusinessDay() {
   try {
     await waitForPresentation(() => {
       if (businessBootError) throw businessBootError;
-      if ([rawNegimaRuntime, momoRuntime, kawaRuntime].some(runtime => runtime.status === 'failed')) throw new Error('조리 그림을 불러오지 못했습니다. 저장된 영업은 유지됩니다.');
+      if ([rawNegimaRuntime, momoRuntime, kawaRuntime].some(runtime => runtime.status === 'failed')) throw new Error('조리 화면을 불러오지 못했습니다. 저장한 내용은 그대로입니다.');
       if (R.textureErrors()) throw new Error('가게 그림을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
       // 마감까지 끝난 날을 다시 열면 port 없이 결과 화면만 복원한다. port를 기다리면
       // 영원히 오지 않아 진입이 오류로 끝나고 결과·이어하기 버튼이 가려진다.
@@ -3519,6 +4016,7 @@ async function presentBusinessDay() {
     gameplayPresented = true;
     finishPageEntry();
     setRuntimeSuspended('entry-loading', false);
+    presentNightIncident();
     persistFirstOrderRuntime();
   } catch (error) { failPageEntry(error); }
 }
@@ -3609,13 +4107,13 @@ Object.assign(d1GameDebug, {
   dismissDepartureCutscene: () => guestStoryUi.finish(),
   businessAdvanceTo: (elapsedMs) => {
     const current = businessView()?.clock.elapsedMs ?? 0;
-    const result = businessPort?.advance(Math.max(0, elapsedMs - current)) ?? { ok: false };
+    const result = advanceBusinessRuntime(Math.max(0, elapsedMs - current), { showDepartureCutscene: false });
     businessRenderDue = true;
     render();
     return result;
   },
   businessDispatch: (intent) => {
-    const result = businessPort?.dispatch(intent) ?? { ok: false };
+    const result = businessPort?.dispatch(intent, { simulation: true }) ?? { ok: false };
     businessRenderDue = true;
     render();
     return result;
@@ -3755,12 +4253,13 @@ Object.assign(d1GameDebug, {
   dockItems: () => dock.items(),
   dockSelectedId: () => dock.selectedId(),
   dockAdd: (item) => { const id = dock.add(item); render(); return id; },
-  dockSelect: (id) => dock.select(id),
+  dockSelect: (id) => { dock.select(id); render(); },
   cookSelectRecipe: (menuId) => { const result = cook.selectRecipe(menuId); render(); return result; },
   cookClickIngredient: (ingredientId) => { const result = cook.clickIngredient(ingredientId); render(); return result; },
   cookSelectAssemblySeasoning: (seasoning) => { const result = cook.selectAssemblySeasoning(seasoning); render(); return result; },
   cookBrushAssemblyTare: (coverage = 1) => { const result = cook.brushAssemblyTare(coverage); render(); return result; },
   cookAssemblyProgress: () => cook.assemblyProgress(),
+  cookPrepState: () => cook.prepState(),
   assemblyTareTargetBounds,
   cookFillAssembly: (menuId, seasoning = 'salt') => {
     const result = cook.debugFillAssembly(menuId, seasoning);
@@ -3805,7 +4304,7 @@ Object.assign(d1GameDebug, {
     const now = performance.now();
     const views = cook.slotViews(now);
     updateGrillVisual(now, views);
-    updateGrillStatus(now);
+    updateGrillStatus(now, views);
     render();
     return views;
   },
@@ -3854,7 +4353,7 @@ Object.assign(d1GameDebug, {
   }),
   grillFinishedInventory: () => ({
     hidden: grillInventory.hidden,
-    total: dock.items().filter((item) => ['negima', 'momo', 'kawa'].includes(item.menuId)).length,
+    total: dock.items().filter((item) => unlocks.skewerMenuIds.includes(item.menuId)).length,
     groups: [...grillFinishedQualityList.querySelectorAll('[data-quality]')].map((card) => ({
       menu: card.dataset.menu,
       quality: card.dataset.quality,

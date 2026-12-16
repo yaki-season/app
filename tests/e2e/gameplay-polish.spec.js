@@ -5,38 +5,53 @@ import { prepareCabbageSalad } from './helpers/saladPrepare.js';
 
 const D = (page, name) => page.evaluate(name => window.__d1GameDebug[name](), name);
 
-test('일괄 제공 안내는 선택품부터 남은 주문 수량만 집계하고 실패 포함을 알린다', async ({ page }) => {
+test('다른 등급은 함께 내지 않고 실패품만 따로 확인한다', async ({ page }) => {
   await boot(page);
   const seat = await acceptFirst(page);
-  // 품질이 섞인 선반만 fixture로 준비하고 선택·수량·제공은 UI로 검증한다.
   const ids = await page.evaluate(() => ['Fail', 'Perfect', 'Good'].map(quality => window.__d1GameDebug.dockAdd({
     menuId: 'negima', menu: '네기마', seasoning: 'salt', quality, good: quality !== 'Fail',
   })));
+  const target = page.getByTestId(`serve-target-${seat.seatId}`);
   await page.getByTestId(`dock-item-${ids[1]}`).click();
-  await page.getByTestId(`serve-target-${seat.seatId}`).click();
+  await target.click();
   const dialog = page.getByTestId('serve-quantity');
-  await expect(dialog).toContainText('모두 제공 2개 (완벽 1개 · 실패 1개)');
-  await expect(dialog).toContainText('주의: 실패 음식 포함');
-  await expect(dialog).not.toContainText('좋음');
-  await page.getByTestId('serve-one').click();
-  expect((await D(page, 'businessView')).orders[0].lines.find(line => line.menuId === 'negima').qualities).toEqual(['Perfect']);
+  await expect(dialog).toBeHidden();
+  expect((await D(page, 'businessView')).serviceHistory).toMatchObject([{ productId: ids[1], quality: 'Perfect' }]);
   expect((await D(page, 'dockItems')).map(item => item.id)).toEqual([ids[0], ids[2]]);
+  expect(await D(page, 'dockSelectedId')).toBeNull();
+
+  const fail = page.getByTestId(`dock-item-${ids[0]}`);
+  await fail.click();
+  await target.click();
+  await expect(dialog).toContainText('손님이 떠납니다');
+  await expect(page.getByTestId('serve-cancel')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(fail).toHaveAttribute('aria-pressed', 'true');
+  expect((await D(page, 'businessView')).serviceHistory).toHaveLength(1);
+  await target.click();
+  await page.getByTestId('serve-one').click();
+  await expect(page.locator('#guestDepartureReason')).toContainText('실패 등급 메뉴를 냈어요');
+  expect((await D(page, 'businessView')).serviceHistory.at(-1)).toMatchObject({
+    productId: ids[0], endReason: 'fail-quality', remaining: 0,
+  });
+  expect((await D(page, 'dockItems')).map(item => item.id)).toEqual([ids[2]]);
 });
 
-test('일괄 제공 범위 밖의 실패 음식과 다른 양념은 안내·제공에 포함하지 않는다', async ({ page }) => {
+test('선택한 꼬치부터 같은 양념·등급만 남은 수량만큼 제공한다', async ({ page }) => {
   await boot(page);
   const seat = await acceptFirst(page);
   const ids = await page.evaluate(() => [
-    ['Fail', 'tare'], ['Good', 'salt'], ['Perfect', 'salt'], ['Fail', 'salt'],
-  ].map(([quality, seasoning]) => window.__d1GameDebug.dockAdd({ menuId: 'negima', menu: '네기마', seasoning, quality, good: quality !== 'Fail' })));
-  await page.getByTestId(`dock-item-${ids[2]}`).click();
+    ['Perfect', 'tare'], ['Good', 'salt'], ['Perfect', 'salt'], ['Fail', 'salt'], ['Perfect', 'salt'],
+  ].map(([quality, seasoning]) => window.__d1GameDebug.dockAdd({ menuId: 'negima', menu: '네기마', seasoning, quality })));
+  await page.getByTestId(`dock-item-${ids[4]}`).click();
   await page.getByTestId(`serve-target-${seat.seatId}`).click();
   const dialog = page.getByTestId('serve-quantity');
-  await expect(dialog).toContainText('모두 제공 2개 (완벽 1개 · 좋음 1개)');
+  await expect(dialog).toContainText('같은 등급 2개');
   await expect(dialog).not.toContainText('실패');
   await page.getByTestId('serve-all').click();
-  expect((await D(page, 'businessView')).orders[0].lines.find(line => line.menuId === 'negima').qualities).toEqual(['Perfect', 'Good']);
-  expect((await D(page, 'dockItems')).map(item => item.id)).toEqual([ids[0], ids[3]]);
+  expect((await D(page, 'businessView')).serviceHistory.map(entry => entry.productId)).toEqual([ids[4], ids[2]]);
+  expect((await D(page, 'dockItems')).map(item => item.id)).toEqual([ids[0], ids[1], ids[3]]);
 });
 
 test('여러 완성품을 쌓아도 서빙대가 화면을 벗어나지 않고 마지막 카드를 선택할 수 있다', async ({ page }) => {
@@ -59,12 +74,12 @@ test('여러 완성품을 쌓아도 서빙대가 화면을 벗어나지 않고 �
 });
 async function boot(page, day = 'd1') {
   await page.goto(`/d1-game.html?day=${day}&devUnlock=1&reset=1`);
-  await page.waitForFunction(() => window.__d1GameDebug?.businessSession?.().ok);
+  await page.waitForFunction(() => window.__d1GameDebug?.businessSession?.().ok && window.__d1GameDebug.lifecycle() === 'ready');
 }
 async function nav(page, station) {
   await settleGuestScene(page);
   await page.getByTestId(`quicknav-SCR-SVC-${station}`).click();
-  await page.waitForFunction(() => !window.__d1GameDebug.isTransitioning());
+  await page.waitForFunction(id => window.__d1GameDebug.activeScreen() === id && !window.__d1GameDebug.isTransitioning(), `SCR-SVC-${station}`);
 }
 const position = (page, key) => page.evaluate(key => window.__d1GameDebug.screenPosOf(key), key);
 async function object(page, key) {

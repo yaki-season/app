@@ -1,4 +1,10 @@
-import { CAMPAIGN_PHASE } from '../../domain/campaign/campaign.js';
+import {
+  beginIncident, chooseNightScene, decideIncident, heardNews, pendingNightScene, settleNight, validNightIncident,
+} from '../../domain/businessDay/nightIncidents.js';
+import { EARLY_CAMPAIGN_RECIPES } from '../../config/recipe.js';
+import { closingMemory, recordVisits } from '../../domain/businessDay/evening.js';
+import { CAMPAIGN_PHASE, businessRunId } from '../../domain/campaign/campaign.js';
+import { tsukiokaRequest, tsukiokaRequestFlag } from '../../domain/businessDay/tsukiokaRequest.js';
 import { buildGuestMemoryFlags, normalizeGuestStoryProgress } from '../../domain/businessDay/guestMemory.js';
 import {
   D1_DAY_PHASE,
@@ -10,12 +16,26 @@ import {
   validateD1BusinessDayState,
 } from '../../domain/businessDay/d1BusinessDay.js';
 
+// 선반의 제조 순서를 기준으로 선택품과 동일한 묶음 전체를 먼저 검증한다.
+function selectedBatch(dock, ids) {
+  if (!dock || !Array.isArray(ids) || !ids.length || ids[0] !== dock.selectedId()) return null;
+  const items = dock.items();
+  const selected = items.find((item) => item.id === ids[0]);
+  if (!selected || selected.bothFacesBurnt) return null;
+  const rest = items.filter((item) => item.id !== selected.id && !item.bothFacesBurnt
+    && item.menuId === selected.menuId && item.seasoning === selected.seasoning
+    && item.quality === selected.quality);
+  if (ids.slice(1).some((id, index) => id !== rest[index]?.id)) return null;
+  return selected;
+}
+
 export class D1BusinessDayRuntime {
-  constructor({ definition, campaignRuntime, state = null }) {
+  constructor({ definition, campaignRuntime, state = null, preparedDock = null }) {
     if (!definition) throw new TypeError('D1 영업일 definition이 필요합니다.');
     if (!campaignRuntime) throw new TypeError('campaignRuntime이 필요합니다.');
     this.definition = definition;
     this.campaignRuntime = campaignRuntime;
+    this.preparedDock = preparedDock;
     this.state = state;
     this.lastError = null;
     this.finalResult = null;
@@ -50,7 +70,7 @@ export class D1BusinessDayRuntime {
     }
     this.state = createD1BusinessDayState({
       definition: this.definition,
-      runId: runId ?? `${campaign.meta.campaignId}:${this.definition.id}`,
+      runId: campaign.campaign.serviceNumber ? businessRunId(campaign) : runId ?? businessRunId(campaign),
       seed: seed ?? campaign.meta.seed,
     });
     this.lastError = null;
@@ -66,11 +86,18 @@ export class D1BusinessDayRuntime {
     let validation;
     try {
       validation = validateD1BusinessDayState(snapshot, this.definition);
-      if (!snapshot.clock || !Number.isFinite(snapshot.clock.elapsedMs)
+      if (!validNightIncident(snapshot) || !snapshot.clock || !Number.isFinite(snapshot.clock.elapsedMs)
         || snapshot.clock.elapsedMs < 0 || !Array.isArray(snapshot.waves)
+        || (snapshot.clock.activeMs != null && (!Number.isFinite(snapshot.clock.activeMs)
+          || snapshot.clock.activeMs < snapshot.clock.elapsedMs))
+        || (snapshot.serviceSequence != null && (!Number.isSafeInteger(snapshot.serviceSequence)
+          || snapshot.serviceSequence < 0))
         || snapshot.waves.length !== this.definition.waves.length
         || snapshot.waves.some((wave, i) => wave.id !== this.definition.waves[i].id)
         || !snapshot.customers || !snapshot.orders || !snapshot.metrics || !snapshot.settlement
+        || snapshot.settlement.completionId !== `${runId}:complete`
+        || (snapshot.settlement.summary?.completionId != null
+          && snapshot.settlement.summary.completionId !== snapshot.settlement.completionId)
         || !Array.isArray(snapshot.ledger) || !Array.isArray(snapshot.handledEventIds)
         || snapshot.seats.some((seat, i) => seat.id !== this.definition.seatIds[i]
           || (seat.customerId && !snapshot.customers[seat.customerId]))) {
@@ -87,8 +114,13 @@ export class D1BusinessDayRuntime {
     const validation = this.validateSnapshot(snapshot);
     if (!validation.ok) return validation;
     this.state = structuredClone(snapshot);
+    this.state.encounters ??= [];
+    if (this.state.settlement.summary) this.state.settlement.summary.encounters ??= [];
     this.state.guestStory = normalizeGuestStoryProgress(this.state.guestStory, this.definition.id);
     if (!Array.isArray(this.state.guestServings)) this.state.guestServings = [];
+    // 구버전은 이미 수령한 메뉴를 보존하되 제품 ID·시각을 추정해 채우지 않는다.
+    this.state.serviceSequence ??= this.state.guestServings.length;
+    this.state.clock.activeMs ??= this.state.clock.elapsedMs;
     this.state.clock.paused = false;
     return { ok: true, value: this.getState() };
   }
@@ -99,16 +131,79 @@ export class D1BusinessDayRuntime {
     return { ok: true, value: this.getState() };
   }
 
+  // 새 손님이 앉거나 새 쌍이 생겼을 때만 장부를 다시 읽는다.
+  nightScene() {
+    const state = this.state;
+    if (!state || state.phase !== D1_DAY_PHASE.OPEN) return null;
+    if (state.nightIncident) return pendingNightScene(state);
+    const change = state.metrics.visitedCustomers + state.encounters.length;
+    if (this.checkedSeating === change) return null;
+    this.checkedSeating = change;
+    const scene = chooseNightScene(this.campaignRuntime.getState(), state);
+    if (scene) beginIncident(state, scene);
+    return scene;
+  }
+
+  decideNight(choice, save) {
+    const before = this.getState();
+    if (!decideIncident(this.state, choice)) return false;
+    // 저장할 수 없을 때에도 지켜만 보고 영업으로 돌아갈 수 있다.
+    if (save?.() === false && choice !== -1) {
+      this.state = before;
+      return false;
+    }
+    return true;
+  }
+
+  closeNight() {
+    const incident = this.state?.nightIncident;
+    if (incident?.choice != null) incident.closed = true;
+  }
+
   setGuestStoryProgress(progress) {
     if (!this.state) return;
     this.state.guestStory = normalizeGuestStoryProgress(progress, this.definition.id);
   }
 
-  dispatch(command) {
+  dispatch(command, { simulation = false } = {}) {
     if (!this.state) throw new TypeError('D1 영업을 먼저 시작해야 합니다.');
+    const useDock = command.type === 'serve-item'
+      && (Object.hasOwn(command, 'productIds') || (this.preparedDock && !simulation));
+    if (useDock && !this.state.handledEventIds.includes(command.eventId)) {
+      const item = selectedBatch(this.preparedDock, command.productIds);
+      if (!item) return this.productUnavailable();
+      command = { ...command, menuId: item.menuId, seasoning: item.seasoning, quality: item.quality };
+    }
     const result = dispatchD1Command(this.state, this.definition, command);
+    // 도메인이 반환한 사본은 같은 ID의 선반 차감이 성공한 뒤에만 현재 상태가 된다.
+    const ids = result.appliedProductIds;
+    if (ids?.length && this.preparedDock.consumeIds(ids).length !== ids.length) {
+      return this.productUnavailable();
+    }
+    const summary = result.state.settlement?.summary;
+    if (summary && !this.state.settlement?.summary) {
+      if (command.type === 'lower-charcoal' && Array.isArray(command.learnedSkewers)) {
+        const learned = [...new Set(command.learnedSkewers)].filter(id => typeof id === 'string'
+          && Object.hasOwn(EARLY_CAMPAIGN_RECIPES, id) && Object.hasOwn(this.definition.economy.menuPrices, id));
+        if (learned.length) summary.learnedSkewers = learned;
+      }
+      summary.visits = recordVisits(result.state);
+      const campaign = this.campaignRuntime.getState();
+      const expected = campaign?.openingPlan?.expected;
+      if (expected) summary.expectedGuest = expected;
+      summary.eveningNote = closingMemory(summary.visits, expected);
+      settleNight(result.state, summary);
+      if (campaign?.campaign?.serviceNumber) {
+        const heard = heardNews(campaign, result.state);
+        if (heard.length) summary.heardNews = heard;
+      }
+    }
     this.state = result.state;
-    return { ...result, state: this.getState() };
+    return structuredClone(result);
+  }
+
+  productUnavailable() {
+    return { state: this.getState(), applied: false, duplicate: false, reason: 'product-unavailable' };
   }
 
   async finalize() {
@@ -128,7 +223,12 @@ export class D1BusinessDayRuntime {
     }
     const summary = this.state.settlement.summary;
     const reward = buildBusinessDayCampaignReward(summary, this.definition);
-    reward.storyFlagIds = [...new Set([...reward.storyFlagIds, ...buildGuestMemoryFlags(this.state)])];
+    // D6 이름의 플래그는 최초 여섯째 날에만 남긴다. 이후의 만남과 주문은 회차별 장부에 쌓인다.
+    const flags = campaignState.campaign.serviceNumber ? [] : buildGuestMemoryFlags(this.state);
+    const request = tsukiokaRequest(this.state, campaignState.story?.flagIds);
+    const resultFlag = tsukiokaRequestFlag(request);
+    if (resultFlag) flags.push(resultFlag);
+    reward.storyFlagIds = [...new Set([...reward.storyFlagIds, ...flags])];
     const result = await this.campaignRuntime.completeDay({
       dayId: this.definition.id,
       completionId: this.state.settlement.completionId,

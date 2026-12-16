@@ -1,7 +1,7 @@
 // 생맥주 따르기 상태 머신 (순수 로직, GPL-004 §34-46,49-2).
 //
 // 단일 레버 순차: 아래 영역을 누르는 동안 맥주, 위 영역을 누르는 동안 거품이 흐른다. 손을 떼면 멈춘다.
-// 총 채움이 4.7초를 넘으면 넘침으로 자동 차단하고, 플레이어가 낮은 품질 제공/폐기를 고른다.
+// 총 채움이 4.7초에 도달하면 자동 차단하고, 플레이어가 낮은 품질 보관 또는 폐기를 고른다.
 // 판정 소유는 이 모듈이 아니라 GPL-004 수치이며, 아래 상수는 그 정본값이다(추후 content 이관 후보).
 
 export const DRINK = {
@@ -63,6 +63,7 @@ export function createDrinkPour(config = DRINK) {
   function press(zone, now) {
     if (paused || finalized || overflow) return false;
     commit(now);
+    if (overflow) return false;
     active = zone === 'beer' || zone === 'foam' ? zone : null;
     lastNow = now;
     return active !== null;
@@ -110,7 +111,7 @@ export function createDrinkPour(config = DRINK) {
     active = null;
     return quality;
   }
-  // 넘친 잔을 낮은 품질로 제공 → Fail.
+  // 넘친 잔을 낮은 품질로 보관 → Fail. 실제 제공은 별도 확인한다.
   function serveOverflow() {
     if (!overflow || finalized) return quality;
     quality = 'Fail';
@@ -147,6 +148,7 @@ export function createDrinkPour(config = DRINK) {
       active,
       overflow,
       quality,
+      expectedQuality: finalized ? quality : overflow ? 'Fail' : beerMs + foamMs > 0 ? computeQuality() : null,
       paused,
       canFinish: !paused && !active && !finalized && !overflow
         && beerMs / 1000 >= (config.minimumBeerSec ?? 1.5),

@@ -35,24 +35,19 @@ async function installD3Save(page) {
   }, { prefix: S0_D3_STORAGE_PREFIX, key: SAVE_STORAGE_KEYS.ACTIVE, value: save });
 }
 
-async function bootD3Grill(page) {
-  await installD3Save(page);
-  await page.goto('/src/d1-game.html?day=d3');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
-  await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-GRILL'));
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-GRILL');
+async function goToStation(page, screenId) {
+  // 영업 세션이 생성돼도 첫 화면이 그려지기 전에는 전환 입력이 잠겨 있다.
+  await expect(page.locator('body')).toHaveAttribute('data-entry-state', 'ready');
+  await page.getByTestId(`quicknav-${screenId}`).click();
+  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe(screenId);
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
-  await page.waitForTimeout(350);
 }
 
 async function bootD3Assembly(page) {
   await installD3Save(page);
   await page.goto('/src/d1-game.html?day=d3');
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
-  await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-ASSEMBLY'));
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-ASSEMBLY');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
-  await page.waitForTimeout(350);
+  await goToStation(page, 'SCR-SVC-ASSEMBLY');
 }
 
 async function assembleNegima(page) {
@@ -131,11 +126,8 @@ test('그릴은 한 행의 소금·타레 재고를 구분해 소비하고 별�
     D.cookSelectAssemblySeasoning('tare');
     D.cookBrushAssemblyTare(1);
     D.cookTransferAssembly();
-    D.requestScreen('SCR-SVC-GRILL');
   });
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-GRILL');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
-  await page.waitForTimeout(350);
+  await goToStation(page, 'SCR-SVC-GRILL');
 
   const row = page.getByTestId('grill-waiting-negima');
   const salt = row.getByRole('button', { name: /소금 네기마/ });
@@ -168,6 +160,7 @@ test('D3 8명·7주문은 마지막 정리 뒤 정산하고 D4 프리오픈으�
   await installD3Save(page);
   await page.goto('/src/d1-game.html?day=d3');
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.lifecycle())).toBe('ready');
 
   const result = await page.evaluate(async () => {
     const D = window.__d1GameDebug;
@@ -220,15 +213,16 @@ test('D3 8명·7주문은 마지막 정리 뒤 정산하고 D4 프리오픈으�
   expect(result.view.phase).toBe('complete');
   expect(result.campaign.campaign).toMatchObject({ nodeId: 'd4', phase: 'pre-open' });
 
+  await page.getByTestId('closing-skip').click();
   await expect(page.getByTestId('result-overlay')).toBeVisible();
-  await expect(page.getByTestId('continue-button')).toHaveText('D4로 계속');
+  await expect(page.getByTestId('continue-button')).toHaveText('다음 날로');
   await page.getByTestId('continue-button').click();
   await expect(page).toHaveURL(/\/src\/s0-d3\.html\?post=d3$/);
   await expect(page.locator('body')).toHaveAttribute('data-scene-id', 'SCN-D3-POST');
 
   for (let line = 0; line < 3; line += 1) await page.locator('#actions .primary').click();
   await expect(page.locator('body')).toHaveAttribute('data-scene-id', 'SCN-D4-PREOPEN');
-  await expect(page.getByText('기다리는 동안 먼저 낼 사라다를 준비해 두자', { exact: false })).toBeVisible();
+  await expect(page.getByText('양배추에 깨를 조금. 불 앞에서 기다릴 때 아삭한 것부터 드시면 좋겠어.')).toBeVisible();
   await expect(page.locator('body')).toHaveAttribute('data-story-illustration-asset-id', 'IL-D4-PREOPEN-PIXEL');
   await expect(page.locator('#story-illustration')).toHaveAttribute('src', '/public/assets/core/s0/story/d4-preopen-full-scene-r4-b1.png');
   await expect(page.locator('#story-illustration')).toBeVisible();
@@ -253,16 +247,10 @@ test('개발용 링크는 저장 없이 D3 영업과 새 타레 재고 UI를 연
   await page.goto('/src/d1-game.html?day=d3&devUnlock=1&reset=1');
 
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
-  await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-ASSEMBLY'));
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-ASSEMBLY');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
-  await page.waitForTimeout(350);
+  await goToStation(page, 'SCR-SVC-ASSEMBLY');
   await expect(page.getByTestId('assembly-tare-panel')).toBeVisible();
   await expect(page.getByTestId('assembly-tare-pot')).toBeDisabled();
-  await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-GRILL'));
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-GRILL');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
-  await page.waitForTimeout(350);
+  await goToStation(page, 'SCR-SVC-GRILL');
   await expect(page.getByTestId('assembly-tare-panel')).toBeHidden();
   await expect(page.locator('[data-testid="grill-tare-pot"]')).toHaveCount(0);
   await expect(page.locator('[data-testid^="d3-torch"]')).toHaveCount(0);

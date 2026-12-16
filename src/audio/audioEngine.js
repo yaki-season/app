@@ -198,6 +198,24 @@ export function createAudioEngine(options = {}) {
 
     play,
 
+    // 개점 버튼 입력으로 연 엔진에서 두 음을 한 번만 울린다. 음량 및 음소거는 효과음 버스를 따른다.
+    openingBell() {
+      if (!canSound() || muted || !context.createOscillator) return;
+      for (const [hz, delay] of [[784, 0], [1046.5, 0.25]]) {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        const t = context.currentTime + delay;
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.13, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+        osc.connect(gain);
+        gain.connect(busGain.get(AUDIO_BUS.SFX));
+        osc.start(t);
+        osc.stop(t + 1.2);
+      }
+    },
+
     // 같은 위험의 같은 임계는 한 번만 운다.
     playOnce(id, key, opts) {
       const dedupe = `${id}:${key}`;

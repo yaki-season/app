@@ -84,7 +84,7 @@ const scheduleReservation = () => {
 };
 
 // 완성품 목록. 선택/제공 로직은 하나로 유지하고 요리/음료의 시각 구역만 분리한다.
-const dock = createPreparedDock({ container: el('dockShelf') });
+const dock = createPreparedDock({ container: el('dockShelf'), autoSelect: true });
 
 // 생맥주 따르기 (드링크 화면). 레버 아래=맥주, 위=거품 (GPL-004).
 const pour = createDrinkPour();
@@ -215,7 +215,7 @@ function serveOverflowLow() {
 function discardDrink() {
   pour.discard();
   pour.reset();
-  showHint('잔을 폐기했어요');
+  showHint('잔을 비웠어요');
   render();
 }
 finishBtn.addEventListener('click', finishDrink);
@@ -397,13 +397,13 @@ function handle(key, now) {
     case 'grillWaitTray': {
       const r = cook.placeToGrill(now); // 대기 꼬치를 빈 칸에
       if (!r.ok) showHint(r.reason === 'no-waiting' ? '대기 중인 꼬치가 없어요' : '빈 그릴 칸이 없어요');
-      else showHint(`${r.slot + 1}번 꼬치 앞면 조리 시작 · 각 꼬치는 독립적으로 익습니다`);
+      else showHint(`${r.slot + 1}번 꼬치 앞면을 굽기 시작했어요 · 꼬치마다 익는 시간이 달라요`);
       break;
     }
     case 'grillFinishedTray':
       showHint(dock.items().some((item) => item.menu === '네기마')
-        ? '완료 트레이 · 완성품은 아래 요리 서빙대에서 선택하세요'
-        : '완료된 네기마가 아직 없어요');
+        ? '아래 서빙대에서 다 구운 꼬치를 고르세요'
+        : '아직 다 구운 네기마가 없어요');
       break;
     default:
       if (key.startsWith('seatServe:') && ops) {
@@ -415,13 +415,13 @@ function handle(key, now) {
           showHint('주문을 받았어요');
         } else if (v.canServe) {
           const item = dock.selected();
-          if (!item) { showHint('요리 서빙대나 음료 픽업대에서 완성품을 고르세요'); break; }
+          if (!item) { showHint('서빙대에서 요리를 고르거나 픽업대에서 음료를 고르세요'); break; }
           const r = ops.serve(seatId, item, now);
           if (r.ok) {
             dock.consumeSelected();
-            if (r.left) showHint('실패한 음식! 손님이 화나서 나갔어요');
+            if (r.left) showHint('음식이 입에 맞지 않아 손님이 떠났어요');
             else if (r.partial) showHint(`제공 (남은 ${r.remaining}개)`);
-            else showHint(r.quality === 'good' ? '제공 완료 (만족)' : '제공 완료 (낮은 품질)');
+            else showHint(r.quality === 'good' ? '손님이 맛있게 드셨어요' : '음식을 냈지만 손님이 아쉬워해요');
           } else showHint('주문과 다른 메뉴예요'); // 메뉴 불일치
         }
       }
@@ -599,9 +599,9 @@ function clickGrillSlot(i, now) {
   const r = cook.clickSlot(i, now);
   if (r.retrieved) {
     dock.add({ menu: '네기마', label: r.quality.good ? '좋음' : '과다', good: r.quality.good });
-    showHint('완성품을 요리 서빙대에 올렸어요');
+    showHint('서빙대에 올렸어요');
   } else if (r.flipped) {
-    showHint('꼬치를 뒤집는 중 · 0.3초 뒤 뒷면 조리가 시작됩니다');
+    showHint('꼬치를 뒤집고 있어요 · 0.3초 뒤부터 뒷면이 익어요');
   } else if (!r.ok && r.reason === 'not-ready') {
     const view = cook.slotViews(now)[i];
     const remaining = Math.max(1, Math.ceil(
@@ -738,7 +738,7 @@ let lastActive = director.activeScreenId();
 let lastWaiting = -1;
 function loop(now) {
   const discarded = cook.tickBurn(now); // 탄 칸 폐기
-  if (discarded.length) { showHint('탄 꼬치를 폐기했어요'); render(); }
+  if (discarded.length) { showHint('탄 꼬치는 버렸어요'); render(); }
 
   director.tick(now);
   const active = director.activeScreenId();

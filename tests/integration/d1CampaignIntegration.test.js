@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { buildGuestMemoryFlags, readTsukiokaVisit } from '../../src/domain/businessDay/guestMemory.js';
 import { buildGuestScene } from '../../src/scenario/guestStories.js';
 import {
   CAMPAIGN_PHASE,
@@ -14,6 +15,7 @@ import {
   PERSISTENCE_ERROR_CODE,
   StoragePortError,
   assertEarlyCampaignDefinition,
+  createBusinessDayDefinition,
   createCampaignDefinition,
   createD1BusinessDayDefinition,
   validateCampaignState,
@@ -65,11 +67,11 @@ function accept(runtime, orderId) {
   dispatch(runtime, `accept:${orderId}`, 'accept-order', { orderId });
 }
 
-function serve(runtime, customerId, menuId, index) {
+function serve(runtime, customerId, menuId, index, quality = D1_QUALITY.PERFECT) {
   dispatch(runtime, `serve:${customerId}:${menuId}:${index}`, 'serve-item', {
     customerId,
     menuId,
-    quality: D1_QUALITY.PERFECT,
+    quality,
   });
 }
 
@@ -116,6 +118,45 @@ function completeFullDay(runtime) {
 }
 
 describe('D1 영업일과 캠페인 저장 통합', () => {
+  it.each([
+    ['complete-negima', ['negima', 'negima', 'beer']],
+    ['beer-only', ['beer']],
+    ['negima-only', ['negima']],
+    ['negima-only', ['negima', 'negima']],
+    ['short-negima', ['negima', 'beer']],
+    ['empty', []],
+    ['fail-beer', ['negima', 'beer']],
+    ['fail-negima', ['beer', 'negima', 'negima']],
+  ])('첫 주문 결과 %s를 실제 수령 내역 %j와 구형 기록에서 구분한다', async (result, menus) => {
+    const { d1 } = createHarness();
+    await d1.start();
+    d1.advance(6_000);
+    accept(d1, 'D1-ORDER-001');
+    menus.forEach((menu, index) => {
+      const fail = result.startsWith('fail-') && index === menus.length - 1;
+      serve(d1, 'REGULAR_TSUKIOKA', menu, index, fail ? D1_QUALITY.FAIL : D1_QUALITY.PERFECT);
+    });
+    d1.advance(100_000);
+    const state = d1.getState();
+    const flags = buildGuestMemoryFlags(state);
+    expect(readTsukiokaVisit(flags)).toBe(result);
+    expect(flags).toContain(`guest:tsukioka:d1:count:negima:${menus.filter(menu => menu === 'negima').length}`);
+    state.guestServings = state.guestServings.map(({ customerId, menuId, quality }) => ({ customerId, menuId, quality }));
+    expect(buildGuestMemoryFlags(state)).toEqual(flags);
+    if (menus.length) {
+      state.guestServings.pop();
+      expect(readTsukiokaVisit(buildGuestMemoryFlags(state))).toBeNull();
+    }
+  });
+
+  it('방문 기록이 없거나 구형 기억이 불충분하거나 결과가 충돌하면 회상하지 않는다', () => {
+    const visited = 'guest:tsukioka:d1:visited';
+    const beer = 'guest:tsukioka:d1:visit:beer-only';
+    expect(readTsukiokaVisit([beer])).toBeNull();
+    expect(readTsukiokaVisit([visited, 'guest:tsukioka:d1:first:beer', 'guest:tsukioka:d1:served:beer'])).toBeNull();
+    expect(readTsukiokaVisit([visited, beer, 'guest:tsukioka:d1:visit:empty'])).toBeNull();
+  });
+
   it.each([undefined, { damaged: true }])('이전/손상된 손님 기억(%j)을 복구해도 정상 제공을 계속할 수 있다', async guestServings => {
     const { d1 } = createHarness();
     await d1.start({ runId: 'memory-recovery' });
@@ -221,14 +262,27 @@ describe('D1 영업일과 캠페인 저장 통합', () => {
         flagIds: ['d1-complete', 'momo-restored', 'guest:tsukioka:d1:visited',
           'guest:tsukioka:d1:ordered', 'guest:tsukioka:d1:first:beer',
           'guest:tsukioka:d1:served:beer', 'guest:tsukioka:d1:served:negima',
+          'guest:tsukioka:d1:visit:complete-beer', 'guest:tsukioka:d1:count:beer:1', 'guest:tsukioka:d1:count:negima:2',
           ...['ren', 'mio'].flatMap(key => ['visited', 'ordered', 'first:beer', 'served:beer', 'served:negima'].map(flag => `guest:${key}:d1:${flag}`)),
           ...['visited', 'ordered', 'first:negima', 'served:negima'].map(flag => `guest:sae:d1:${flag}`)],
       },
     });
-    // 저장에 값이 있기만 한 계약이 아니라 다음 방문의 실제 원고 선택기가 소비한다.
-    const nextScene = buildGuestScene({ dayId: 'd2', beat: 'arrival',
-      flagIds: reloadedCampaign.getState().story.flagIds, business: { ...staleSettlementState, dayId: 'd2' } });
-    expect(nextScene.lines[0].text).toContain('맥주부터');
+    const flagIds = reloadedCampaign.getState().story.flagIds;
+    expect(readTsukiokaVisit(flagIds)).toBe('complete-beer');
+    const d2Record = JSON.parse(readFileSync(new URL('../../content/releases/d2-business-day-domain.v1.json', import.meta.url), 'utf8'));
+    const d2 = new D1BusinessDayRuntime({
+      definition: createBusinessDayDefinition(d2Record, { expectedId: 'd2' }),
+      campaignRuntime: reloadedCampaign,
+    });
+    await d2.start();
+    d2.advance(6_000);
+    const arrival = () => buildGuestScene({ dayId: 'd2', beat: 'arrival', flagIds, business: d2.getState() });
+    expect(arrival()).toBeNull();
+    accept(d2, 'D2-ORDER-001');
+    expect(arrival().lines[0].text).toContain('맥주부터');
+    serve(d2, 'REGULAR_TSUKIOKA', 'momo', 1);
+    serve(d2, 'REGULAR_TSUKIOKA', 'beer', 1);
+    expect(d2.getState().orders['D2-ORDER-001'].status).toBe('completed');
   });
 
   it('day-complete 저장 실패 시 D1 보상과 날짜를 commit하지 않고 같은 완료 ID로 재시도한다', async () => {
@@ -248,10 +302,14 @@ describe('D1 영업일과 캠페인 저장 통합', () => {
     });
     expect(d1.getState().phase).toBe(D1_DAY_PHASE.SETTLEMENT);
     expect(campaign.getState().story.flagIds).not.toContain('guest:tsukioka:d1:first:beer');
+    expect(readTsukiokaVisit(campaign.getState().story.flagIds)).toBeNull();
 
     const retried = await d1.finalize();
     expect(retried.ok).toBe(true);
-    expect(campaign.getState().story.flagIds.filter(id => id === 'guest:tsukioka:d1:first:beer')).toHaveLength(1);
+    const { flagIds } = campaign.getState().story;
+    expect(readTsukiokaVisit(flagIds)).toBe('complete-beer');
+    expect(flagIds.filter(id => id === 'guest:tsukioka:d1:first:beer')).toHaveLength(1);
+    expect(flagIds.filter(id => id.startsWith('guest:tsukioka:d1:visit:'))).toHaveLength(1);
     expect(campaign.getState()).toMatchObject({
       campaign: { nodeId: 'd2', phase: CAMPAIGN_PHASE.PRE_OPEN },
       economy: { balance: 41, reputation: 12 },

@@ -28,7 +28,7 @@ const d1Record = JSON.parse(readFileSync(fileURLToPath(
 const campaignDefinition = assertEarlyCampaignDefinition(createCampaignDefinition(campaignRecords));
 const d1Definition = createD1BusinessDayDefinition(d1Record);
 
-function harness() {
+function harness(preparedDock) {
   const storage = new MemoryStorageAdapter();
   let tick = 0;
   const repository = new CampaignSaveRepository({
@@ -50,6 +50,7 @@ function harness() {
   const runtime = new D1BusinessDayRuntime({
     definition: d1Definition,
     campaignRuntime: campaign,
+    preparedDock,
   });
   return {
     storage,
@@ -118,7 +119,79 @@ function finishAllOrders(port) {
   cleanupAll(port, 'cleanup:solo');
 }
 
+async function preparedOrder(menuId, qualities) {
+  const stock = qualities.map((quality, index) => ({ id: `p${index + 1}`, menuId, quality }));
+  const dock = {
+    selectedId: () => stock.at(-1)?.id,
+    items: () => stock,
+    consumeIds(ids) {
+      return ids.map(id => stock.splice(stock.findIndex(item => item.id === id), 1)[0]);
+    },
+  };
+  const { port } = harness(dock);
+  await port.start();
+  port.advance(6_000);
+  const { seatId, customerId, orderId } = port.getViewModel().seats.find(seat => seat.canOrder);
+  accept(port, orderId);
+  const provide = (intentId, productIds, fields = {}) => dispatch(port, intentId, D1_UI_INTENT.SERVE_ITEM, {
+    seatId, customerId, orderId, productIds, ...fields,
+  });
+  return { port, stock, provide };
+}
+
 describe('D1 영업일 UI port 경계 통합', () => {
+  it('마지막 잔만 실물 품질로 팔고 복원 후 같은 ID를 다시 받지 않는다', async () => {
+    const { port, stock, provide } = await preparedOrder('beer', ['Fail', 'Perfect', 'Perfect']);
+    expect(provide('stale', ['p3'], { orderId: 'other' }).error.reason).toBe('target-changed');
+    expect(provide('forged', ['p2']).ok).toBe(false);
+    const result = provide('last', ['p3'], { quality: 'Fail', menuId: 'negima' });
+    expect(result).toMatchObject({
+      appliedProductIds: ['p3'], remaining: 2,
+      receipts: [{ productId: 'p3', sequence: 1, menuId: 'beer', quality: 'Perfect' }],
+    });
+    expect(stock.map(item => item.id)).toEqual(['p1', 'p2']);
+    expect(provide('last', ['p3'])).toMatchObject({ duplicate: true, appliedProductIds: [] });
+    const saved = port.runtime.getState();
+    expect(saved.ledger).toMatchObject([{ productId: 'p3', type: 'sale', sequence: 1, amount: 6 }]);
+    expect(port.runtime.restore(saved).ok).toBe(true);
+    stock.push({ id: 'p3', menuId: 'negima', quality: 'Good' });
+    expect(provide('retry', ['p3']).error.reason).toBe('product-unavailable');
+    expect(port.getViewModel().serviceHistory).toEqual(result.receipts);
+  });
+
+  it('잘못된 묶음은 전부 보존하고 Fail로 중단되면 해당 한 개만 차감한다', async () => {
+    const { port, stock, provide } = await preparedOrder('negima', ['Good', 'Fail', 'Fail']);
+    expect(provide('mixed', ['p3', 'p1']).ok).toBe(false);
+    expect(provide('missing', ['p3', 'missing']).ok).toBe(false);
+    expect(stock).toHaveLength(3);
+    expect(provide('batch', ['p3', 'p2'])).toMatchObject({
+      appliedProductIds: ['p3'], endReason: 'fail-quality', left: true, partial: false,
+    });
+    expect(provide('batch', ['p3', 'p2']).duplicate).toBe(true);
+    expect(stock.map(item => item.id)).toEqual(['p1', 'p2']);
+    expect(port.runtime.getState().ledger).toMatchObject([
+      { type: 'sale', productId: 'p3', amount: 1 }, { type: 'reputation', amount: -1 },
+    ]);
+  });
+
+  it('두 개를 선택 순서대로 판매한 뒤 남은 한 잔과 만료가 겹치면 이탈이 우선이다', async () => {
+    const { port, stock, provide } = await preparedOrder('negima', ['Perfect', 'Perfect']);
+    port.advance(25_000);
+    const batch = provide('batch', ['p2', 'p1']);
+    expect(batch.appliedProductIds).toEqual(['p2', 'p1']);
+    expect(batch.receipts.map(item => item.remaining)).toEqual([2, 1]);
+    stock.push({ id: 'p3', menuId: 'beer', quality: 'Perfect' });
+    const { waitRemainingMs } = port.runtime.getState().customers.REGULAR_TSUKIOKA;
+    expect(waitRemainingMs).toBe(95_000);
+    port.advance(waitRemainingMs);
+    expect(provide('late', ['p3'])).toMatchObject({
+      ok: false, endReason: 'patience', appliedProductIds: [],
+    });
+    expect(stock).toHaveLength(1);
+    expect(port.getViewModel().serviceHistory.map(item => item.endReason)).toEqual([null, null, 'patience']);
+    expect(port.runtime.getState().ledger.map(entry => entry.amount)).toEqual([3, 3, -1]);
+  });
+
   it('도메인 좌석·주문·오류를 기존 6석 렌더 계약에 맞는 안정 view로 투영한다', async () => {
     const { port } = harness();
     expect(port.getViewModel()).toMatchObject({

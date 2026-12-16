@@ -94,8 +94,8 @@ test('FHD/720 title은 주 행동을 분리하고 설정·플레이방법·저�
   await page.getByRole('button', { name: '플레이방법', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog')).toHaveAttribute('data-overlay-id', 'OVR-HELP');
-  // 플레이 방법은 한 접시가 나가는 흐름·스테이션 요령·품질까지 한 화면에 담는다.
-  await expect(page.locator('dialog')).toContainText('한 접시가 나가는 흐름');
+  // 플레이 방법에서 접수부터 마감까지 필요한 조리법과 품질 기준을 확인한다.
+  await expect(page.locator('dialog')).toContainText('주문부터 자리 정리까지');
   await expect(page.locator('dialog .howto-step').first()).toContainText('주문 받기');
   await expect(page.locator('dialog .howto-card-title')).toHaveText(['조립', '그릴', '드링크', '사이드 메뉴']);
   await expect(page.locator('dialog .howto-grade')).toHaveText(['Perfect', 'Good', 'OK', 'Fail']);
@@ -212,7 +212,7 @@ test('비호환 저장 파일을 거부하고 기존 저장·백업을 변경하
     buffer: Buffer.from(future),
   });
   await expect(page.locator('body')).toHaveAttribute('data-screen-id', 'SCR-SYS-RECOVERY');
-  await expect(page.getByText('비호환 파일을 거부했으며')).toBeVisible();
+  await expect(page.getByText('이 파일은 현재 버전과 호환되지 않습니다. 기존 저장과 백업은 그대로입니다.')).toBeVisible();
   const stored = await page.evaluate(({ prefix, active, backup }) => ({
     active: localStorage.getItem(`${prefix}${active}`),
     backup: localStorage.getItem(`${prefix}${backup}`),
@@ -254,17 +254,17 @@ test('D6 완료 뒤 메인 화면은 완료 저장을 유지하고 새 게임 �
   await openShell(page);
 
   const before = await page.evaluate(() => JSON.stringify(localStorage));
-  await expect(page.getByRole('button', { name: '후일담 다시 읽기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '영업 이어가기' })).toBeVisible();
   await expect(page.getByText('여섯 번의 저녁을 마쳤습니다', { exact:false })).toBeVisible();
   await expect(page.getByText('PUBLIC WEB SHELL')).toHaveCount(0);
   await expect(page.locator('body')).toHaveAttribute('data-screen-id', 'SCR-SYS-START');
   const after = await page.evaluate(() => JSON.stringify(localStorage));
   expect(after).toBe(before);
-  await page.getByRole('button', { name: '후일담 다시 읽기' }).click();
+  await page.getByRole('button', { name: '영업 이어가기' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-scene-id', 'SCN-D6-EPILOGUE');
   await expect(page.getByRole('button', { name: '시작 화면으로' })).toBeVisible();
   await page.getByRole('button', { name: '시작 화면으로' }).click();
-  await expect(page.getByRole('button', { name: '후일담 다시 읽기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '영업 이어가기' })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
 });
 
@@ -288,7 +288,7 @@ test('진단 다운로드에는 로컬 경로·저장 payload·원본 콘텐츠�
   await openShell(page);
   await page.getByRole('button', { name: '저장 복구' }).click();
   await page.getByRole('button', { name: '진단 정보' }).click();
-  await expect(page.getByText('개인정보, 브라우저 경로, 저장 payload')).toBeVisible();
+  await expect(page.getByText('개인정보, 브라우저 경로, 저장 내용')).toBeVisible();
 
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '파일 다운로드', exact: true }).click();

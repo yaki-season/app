@@ -1,9 +1,13 @@
+import { MENU_LABEL } from '../../config/skewerCatalog.js';
+import { specialFor } from '../../config/specials.js';
+import { orderForRequest, tsukiokaRequest } from '../../domain/businessDay/tsukiokaRequest.js';
 import {
   D1_CUSTOMER_PHASE,
   D1_DAY_PHASE,
   D1_ORDER_STATUS,
   D1_QUALITY,
   D1_SETTLEMENT_STEPS,
+  seasoningMatches,
 } from '../../domain/businessDay/d1BusinessDay.js';
 
 export const D1_UI_INTENT = Object.freeze({
@@ -29,6 +33,9 @@ export const D1_UI_ERROR_CODE = Object.freeze({
   CUSTOMER_NOT_WAITING: 'D1_CUSTOMER_NOT_WAITING',
   MENU_MISMATCH: 'D1_MENU_MISMATCH',
   INVALID_QUALITY: 'D1_INVALID_QUALITY',
+  PRODUCT_UNAVAILABLE: 'D1_PRODUCT_UNAVAILABLE',
+  TARGET_CHANGED: 'D1_TARGET_CHANGED',
+  BUSINESS_PAUSED: 'D1_BUSINESS_PAUSED',
   SEAT_NOT_CLEANABLE: 'D1_SEAT_NOT_CLEANABLE',
   RISK_CAP_EXCEEDED: 'D1_RISK_CAP_EXCEEDED',
   DAY_NOT_DRAINED: 'D1_DAY_NOT_DRAINED',
@@ -41,25 +48,8 @@ export const D1_UI_ERROR_CODE = Object.freeze({
   SAVE_FAILED: 'D1_SAVE_FAILED',
 });
 
-const MENU_LABEL = Object.freeze({
-  beer: '생맥주',
-  negima: '네기마',
-  momo: '모모',
-  kawa: '토리카와',
-  'cabbage-salad': '양배추 사라다',
-  highball: '하이볼',
-});
 const MENU_ID = Object.freeze({
-  beer: 'beer',
-  negima: 'negima',
-  momo: 'momo',
-  kawa: 'kawa',
-  'cabbage-salad': 'cabbage-salad',
-  highball: 'highball',
-  생맥주: 'beer',
-  네기마: 'negima',
-  모모: 'momo',
-  토리카와: 'kawa',
+  ...Object.fromEntries(Object.entries(MENU_LABEL).flatMap(([id, label]) => [[id,id], [label,id]])),
   '소금 토리카와': 'kawa',
   '타레 토리카와': 'kawa',
   '양배추 사라다': 'cabbage-salad',
@@ -74,6 +64,9 @@ const ERROR_BY_REASON = Object.freeze({
   'customer-not-waiting': D1_UI_ERROR_CODE.CUSTOMER_NOT_WAITING,
   'menu-mismatch': D1_UI_ERROR_CODE.MENU_MISMATCH,
   'invalid-quality': D1_UI_ERROR_CODE.INVALID_QUALITY,
+  'product-unavailable': D1_UI_ERROR_CODE.PRODUCT_UNAVAILABLE,
+  'target-changed': D1_UI_ERROR_CODE.TARGET_CHANGED,
+  'business-paused': D1_UI_ERROR_CODE.BUSINESS_PAUSED,
   'seat-not-cleanable': D1_UI_ERROR_CODE.SEAT_NOT_CLEANABLE,
   'risk-cap-exceeded': D1_UI_ERROR_CODE.RISK_CAP_EXCEEDED,
   'day-not-drained': D1_UI_ERROR_CODE.DAY_NOT_DRAINED,
@@ -91,19 +84,22 @@ const ERROR_MESSAGE = Object.freeze({
   [D1_UI_ERROR_CODE.UNSUPPORTED_INTENT]: '지원하지 않는 D1 입력입니다.',
   [D1_UI_ERROR_CODE.ORDER_NOT_FOUND]: '주문을 찾을 수 없습니다.',
   [D1_UI_ERROR_CODE.ORDER_NOT_READY]: '아직 접수할 수 없는 주문입니다.',
-  [D1_UI_ERROR_CODE.ACTIVE_ORDER_CAP]: '현재 처리 가능한 주문 수를 넘었습니다.',
+  [D1_UI_ERROR_CODE.ACTIVE_ORDER_CAP]: '더는 주문을 받을 수 없어요. 받은 주문부터 끝내 주세요.',
   [D1_UI_ERROR_CODE.CUSTOMER_NOT_FOUND]: '손님을 찾을 수 없습니다.',
-  [D1_UI_ERROR_CODE.CUSTOMER_NOT_WAITING]: '이 손님은 현재 제공을 기다리지 않습니다.',
+  [D1_UI_ERROR_CODE.CUSTOMER_NOT_WAITING]: '지금은 이 손님에게 음식을 낼 수 없어요.',
   [D1_UI_ERROR_CODE.MENU_MISMATCH]: '주문과 다른 메뉴입니다.',
   [D1_UI_ERROR_CODE.INVALID_QUALITY]: '지원하지 않는 품질입니다.',
-  [D1_UI_ERROR_CODE.SEAT_NOT_CLEANABLE]: '현재 정리할 수 없는 좌석입니다.',
-  [D1_UI_ERROR_CODE.RISK_CAP_EXCEEDED]: '동시 위험 공정 상한을 넘었습니다.',
-  [D1_UI_ERROR_CODE.DAY_NOT_DRAINED]: '남은 손님과 주문을 모두 처리해야 합니다.',
-  [D1_UI_ERROR_CODE.RISK_PROCESS_ACTIVE]: '진행 중인 위험 공정을 먼저 끝내야 합니다.',
+  [D1_UI_ERROR_CODE.PRODUCT_UNAVAILABLE]: '픽업대에서 음식을 다시 골라 주세요.',
+  [D1_UI_ERROR_CODE.TARGET_CHANGED]: '손님이나 주문이 바뀌었어요. 음식을 낼 손님을 다시 골라 주세요.',
+  [D1_UI_ERROR_CODE.BUSINESS_PAUSED]: '영업을 다시 시작한 뒤 음식을 내주세요.',
+  [D1_UI_ERROR_CODE.SEAT_NOT_CLEANABLE]: '아직 이 자리를 치울 수 없어요.',
+  [D1_UI_ERROR_CODE.RISK_CAP_EXCEEDED]: '한꺼번에 조리할 수 있는 수를 넘었어요. 만들던 것부터 마쳐 주세요.',
+  [D1_UI_ERROR_CODE.DAY_NOT_DRAINED]: '남은 주문을 마치고 마지막 손님까지 배웅해 주세요.',
+  [D1_UI_ERROR_CODE.RISK_PROCESS_ACTIVE]: '조리 중인 메뉴부터 마쳐 주세요.',
   [D1_UI_ERROR_CODE.INVALID_DISPOSED_COUNT]: '폐기 수량이 올바르지 않습니다.',
   [D1_UI_ERROR_CODE.NOT_SETTLEMENT]: '정산 단계가 아닙니다.',
-  [D1_UI_ERROR_CODE.SETTLEMENT_ALREADY_READY]: '정산 결과가 이미 모두 공개됐습니다.',
-  [D1_UI_ERROR_CODE.SETTLEMENT_NOT_READY]: '정산 5단계를 모두 확인해야 합니다.',
+  [D1_UI_ERROR_CODE.SETTLEMENT_ALREADY_READY]: '정산 결과를 모두 확인했습니다.',
+  [D1_UI_ERROR_CODE.SETTLEMENT_NOT_READY]: '정산 5단계를 모두 확인해 주세요.',
   [D1_UI_ERROR_CODE.INVALID_STATE]: 'D1 저장 상태를 검증할 수 없습니다.',
   [D1_UI_ERROR_CODE.SAVE_FAILED]: '정산 결과를 저장하지 못했습니다.',
 });
@@ -127,7 +123,7 @@ function uiError(code, reason = null, details = {}) {
 }
 
 function normalizeMenuId(value) {
-  return MENU_ID[value] ?? null;
+  return Object.hasOwn(MENU_ID, value) ? MENU_ID[value] : null;
 }
 
 function normalizeQuality(value) {
@@ -180,6 +176,7 @@ function orderLabel(order) {
 
 function lineMenuLabel(line) {
   const base = MENU_LABEL[line.menuId] ?? line.menuId;
+  if (specialFor(line.menuId)?.base) return base;
   if (line.seasoning === 'tare') return `타레 ${base}`;
   if (line.seasoning === 'salt') return `소금 ${base}`;
   return base;
@@ -201,16 +198,18 @@ function remainingOrderLabel(items) {
   return items.map((item) => `${item.menuLabel} ${item.remaining}개`).join(' · ');
 }
 
-function seatView(state, definition, seat) {
+function seatView(state, definition, seat, request) {
   const customer = seat.customerId ? state.customers[seat.customerId] : null;
   if (!customer || seat.status === 'empty') {
     return {
       seatId: seat.id,
       customerId: null,
+      departureCause: null,
       occupied: false,
       phase: 'empty',
       mood: 'waiting',
       orderLabel: '',
+      waitRemainingMs: null,
       waitRatio: 0,
       urgent: false,
       group: false,
@@ -224,12 +223,13 @@ function seatView(state, definition, seat) {
       remainingOrderLabel: '',
     };
   }
-  const order = state.orders[customer.orderId];
-  const remainingItems = remainingOrderItems(order);
+  const order = orderForRequest(state.orders[customer.orderId], request);
+  const remainingItems = customer.departureCause ? [] : remainingOrderItems(order);
   const phase = uiCustomerPhase(customer, seat);
   const waiting = customer.phase === D1_CUSTOMER_PHASE.WAITING;
-  const waitRatio = waiting && customer.waitRemainingMs != null
-    ? Math.max(0, Math.min(1, customer.waitRemainingMs / customer.patienceMs))
+  const waitRemainingMs = waiting ? customer.waitRemainingMs : null;
+  const waitRatio = waitRemainingMs != null
+    ? Math.max(0, Math.min(1, waitRemainingMs / customer.patienceMs))
     : 1;
   const mood = customer.departureCause
     ? 'retry'
@@ -239,17 +239,19 @@ function seatView(state, definition, seat) {
   return {
     seatId: seat.id,
     customerId: customer.id,
+    departureCause: customer.departureCause,
     // leaving부터는 손님 액터가 좌석에 남아 있지 않는다. 좌석의 dirty/cleanup 상태는
     // cleanupNeeded로 따로 유지해 빈 식기와 정리 입력을 계속 노출한다.
     occupied: !['empty', 'leaving', 'cleanup'].includes(phase),
     phase,
     mood,
     orderId: order?.id ?? null,
-    orderLabel: order?.acceptedAtMs == null ? '' : orderLabel(order),
+    orderLabel: customer.departureCause || order?.acceptedAtMs == null ? '' : orderLabel(order),
     remainingItems,
     remainingOrderLabel: remainingOrderLabel(remainingItems),
+    waitRemainingMs,
     waitRatio,
-    urgent: waiting && customer.waitRemainingMs <= 15_000,
+    urgent: waitRemainingMs != null && waitRemainingMs <= 15_000,
     group: customer.groupId !== null,
     groupId: customer.groupId,
     canOrder: customer.phase === D1_CUSTOMER_PHASE.ORDER_READY
@@ -265,15 +267,14 @@ function seatView(state, definition, seat) {
 
 export function canServeD1MenuToSeat(seat, menu, seasoning = null) {
   const menuId = normalizeMenuId(typeof menu === 'object' ? menu.menuId ?? menu.menu : menu);
-  const preparedSeasoning = typeof menu === 'object' ? menu.seasoning ?? seasoning : seasoning;
+  const preparedSeasoning = typeof menu === 'object' ? menu.seasoning ?? seasoning ?? 'none' : seasoning;
   return Boolean(
     menuId
     && seat?.canServe
     && seat.remainingItems?.some((item) => (
       item.menuId === menuId
       && item.remaining > 0
-      && (preparedSeasoning == null
-        || (item.seasoning === 'tare' ? preparedSeasoning === 'tare' : preparedSeasoning !== 'tare'))
+      && seasoningMatches(item, preparedSeasoning)
     )),
   );
 }
@@ -308,7 +309,7 @@ function suggestedScreenId(phase) {
   return null;
 }
 
-export function buildD1BusinessDayViewModel(state, definition) {
+export function buildD1BusinessDayViewModel(state, definition, storyFlagIds = []) {
   if (!state) {
     return immutable({
       ready: false,
@@ -317,11 +318,13 @@ export function buildD1BusinessDayViewModel(state, definition) {
       suggestedScreenId: 'SCR-DAY-PREP',
       seats: [],
       orders: [],
+      serviceHistory: [],
       error: uiError(D1_UI_ERROR_CODE.NOT_STARTED),
     });
   }
-  const seats = state.seats.map((seat) => seatView(state, definition, seat));
-  const orders = Object.values(state.orders).map((order) => orderView(state, order));
+  const returnRequest = tsukiokaRequest(state, storyFlagIds);
+  const seats = state.seats.map((seat) => seatView(state, definition, seat, returnRequest));
+  const orders = Object.values(state.orders).map((order) => orderView(state, orderForRequest(order, returnRequest)));
   const unfinishedCustomerCount = Object.values(state.customers)
     .filter((customer) => customer.phase !== D1_CUSTOMER_PHASE.DONE).length;
   const unfinishedOrderCount = orders.filter((order) => ![
@@ -337,8 +340,14 @@ export function buildD1BusinessDayViewModel(state, definition) {
     phase: state.phase,
     suggestedScreenId: suggestedScreenId(state.phase),
     clock: clockView(state.clock),
+    encounterCount: state.encounters?.length ?? 0,
     seats,
     orders,
+    returnRequest,
+    serviceHistory: [
+      ...state.guestServings.filter((entry) => entry?.sequence),
+      ...state.ledger.flatMap((entry) => entry.departure ?? []),
+    ].sort((a, b) => a.sequence - b.sequence),
     limits: {
       activeOrderCount: orders.filter((order) => [
         D1_ORDER_STATUS.ACCEPTED,
@@ -395,6 +404,12 @@ function commandForIntent(state, intent) {
     };
   }
   if (intent.type === D1_UI_INTENT.SERVE_ITEM) {
+    if (Object.hasOwn(intent, 'productIds')) {
+      return {
+        eventId, type: 'serve-item', seatId: intent.seatId, customerId: intent.customerId,
+        orderId: intent.orderId, productIds: intent.productIds,
+      };
+    }
     return {
       eventId,
       type: 'serve-item',
@@ -418,6 +433,7 @@ function commandForIntent(state, intent) {
       eventId,
       type: 'lower-charcoal',
       disposedPreparedItems: intent.disposedPreparedItems ?? 0,
+      learnedSkewers: intent.learnedSkewers,
     };
   }
   if (intent.type === D1_UI_INTENT.REVEAL_SETTLEMENT_STEP) {
@@ -429,15 +445,16 @@ function commandForIntent(state, intent) {
 }
 
 export class D1BusinessDayUiPort {
-  constructor({ runtime, definition }) {
+  constructor({ runtime, definition, storyFlagIds = [] }) {
     if (!runtime) throw new TypeError('D1 runtime이 필요합니다.');
     if (!definition) throw new TypeError('D1 definition이 필요합니다.');
     this.runtime = runtime;
     this.definition = definition;
+    this.storyFlagIds = storyFlagIds;
   }
 
   getViewModel() {
-    return buildD1BusinessDayViewModel(this.runtime.getState(), this.definition);
+    return buildD1BusinessDayViewModel(this.runtime.getState(), this.definition, this.storyFlagIds);
   }
 
   getStatus() {
@@ -473,7 +490,7 @@ export class D1BusinessDayUiPort {
     return { ok: true, view: this.getViewModel() };
   }
 
-  dispatch(intent) {
+  dispatch(intent, { simulation = false } = {}) {
     const state = this.runtime.getState();
     if (!state) {
       return {
@@ -504,11 +521,17 @@ export class D1BusinessDayUiPort {
         view: this.getViewModel(),
       };
     }
-    const result = this.runtime.dispatch(command);
+    const result = this.runtime.dispatch(command, { simulation });
+    const service = {
+      appliedProductIds: result.appliedProductIds ?? [],
+      receipts: result.receipts ?? [],
+      endReason: result.endReason ?? null,
+    };
     if (!result.applied && !result.duplicate) {
       const code = ERROR_BY_REASON[result.reason] ?? D1_UI_ERROR_CODE.INVALID_INTENT;
       return {
         ok: false,
+        ...service,
         error: uiError(code, result.reason, {
           expectedMenuId: result.expectedMenuId ?? null,
           maxRiskProcesses: result.maxRiskProcesses ?? null,
@@ -518,6 +541,7 @@ export class D1BusinessDayUiPort {
     }
     return {
       ok: true,
+      ...service,
       applied: result.applied,
       duplicate: result.duplicate,
       partial: result.partial ?? false,

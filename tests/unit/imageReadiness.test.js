@@ -39,7 +39,7 @@ describe('장면 표시 준비', () => {
     vi.useFakeTimers();
     const { images, createImage } = fakeImages();
     const loader = createImagePreloader({ createImage, timeoutMs:100 });
-    const failure = expect(loader.load('/slow.png')).rejects.toThrow('지연');
+    const failure = expect(loader.load('/slow.png')).rejects.toThrow('불러오는 데 시간이 걸립니다');
     await vi.advanceTimersByTimeAsync(100); await failure;
     expect(images[0].onload).toBeNull();
   });
@@ -59,7 +59,7 @@ describe('장면 표시 준비', () => {
   it('영업 준비 실패와 무한 대기를 각각 보고한다', async () => {
     await expect(waitForPresentation(() => { throw new Error('그림 오류'); })).rejects.toThrow('그림 오류');
     vi.useFakeTimers();
-    const failure = expect(waitForPresentation(() => false, { timeoutMs:100 })).rejects.toThrow('지연');
+    const failure = expect(waitForPresentation(() => false, { timeoutMs:100 })).rejects.toThrow('불러오는 데 시간이 걸립니다');
     await vi.advanceTimersByTimeAsync(100); await failure;
   });
 });

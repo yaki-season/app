@@ -19,7 +19,8 @@ async function closingFixture(dayId, { fail = false, partialSettlement = false }
   for (let day = 1; day < Number(dayId.slice(1)); day++) {
     await bridge.startDay();
     bridge.enterSettlement();
-    await bridge.completeDay('d' + day, { reward: { balance: 200, reputation: 20 } });
+    const storyFlagIds = day === 1 ? ['guest:tsukioka:d1:visited', 'guest:tsukioka:d1:visit:complete-beer'] : [];
+    await bridge.completeDay('d' + day, { reward: { balance: 200, reputation: 20, storyFlagIds } });
   }
   if (dayId === 'd1') await bridge.runtime.saveRepository.saveCheckpoint({ checkpointType: 'day-start', state: bridge.getState(), completedDayId: null });
   const session = await createD1BusinessDayBrowserSession({ definition, storagePort: storage });
@@ -63,17 +64,65 @@ async function install(page, dayId, options) {
 }
 
 for (const dayId of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']) {
-  test(`${dayId} 마감 한 번 → 두 보상 → 자동 저장, 재접속과 키보드`, async ({ page }) => {
+  test(`${dayId} 마감 한 번 → 장부 자동 저장, 재접속과 키보드`, async ({ page }) => {
+    if (dayId === 'd3') await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = await install(page, dayId);
     await page.getByTestId('post-business-action').click();
+    const scene = page.getByTestId('closing-scene');
+    const skip = page.getByTestId('closing-skip');
+    if (dayId === 'd3') {
+      await expect(scene).toBeHidden();
+    } else {
+      await expect(skip).toBeFocused();
+      await expect(page.getByTestId('continue-button')).toBeHidden();
+      if (dayId === 'd1') {
+        await expect(scene).toHaveAttribute('data-beat', 'wash');
+        await expect(scene).toHaveAttribute('data-beat', 'clean');
+        await expect(scene).toHaveAttribute('data-beat', 'shut');
+        await expect.poll(() => scene.locator('img').evaluateAll(images =>
+          images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
+      } else if (dayId === 'd2') {
+        await page.keyboard.press('Tab');
+        await expect(skip).toBeFocused();
+        await page.keyboard.press('Enter');
+      } else if (dayId === 'd5') {
+        await expect.poll(() => page.evaluate(() => window.__d1GameDebug.businessView().phase)).toBe('complete');
+        await expect(scene).toBeVisible();
+        await page.reload();
+      } else {
+        await skip.click();
+      }
+    }
     await expect(page.getByTestId('continue-button')).toBeVisible();
+    await expect(scene).toBeHidden();
+    await expect.poll(() => page.locator('#ledgerArt').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     const saved = await page.evaluate(() => window.__d1GameDebug.campaignState().economy);
-    const reward = saved.settlements.at(-1).reward;
-    await expect(page.getByTestId('post-business-title')).toHaveText('스테이지 클리어!');
+    expect(saved.settlements.filter(entry => entry.dayId === dayId)).toHaveLength(1);
+    const { reward, summary } = saved.settlements.at(-1);
+    await expect(page.getByTestId('post-business-title')).toHaveText('영업 종료');
+    await expect(page.getByTestId('result-sales')).toHaveText(String(summary.economy.revenue));
+    await expect(page.getByTestId('result-tip')).toHaveText(String(summary.economy.tip));
+    await expect(page.getByTestId('result-orders')).toHaveText(`${summary.orders.completed} / ${summary.orders.accepted}`);
+    if (dayId === 'd2') await expect(page.locator('#resultGuestText')).toContainText('부탁하신 대로');
     await expect(page.getByTestId('result-earnings')).toHaveText(`+${reward.balance}`);
     await expect(page.getByTestId('result-reputation')).toHaveText(`+${reward.reputation}`);
-    await expect(page.getByTestId('post-business-panel').locator('button:visible, a:visible')).toHaveCount(1);
+    // 이전 동석 기록은 없다. 같은 시간에 머문 쌍만 수첩에 남는다.
+    const hasStory = summary.encounters.length > 0;
+    if (dayId === 'd1') expect(summary.encounters).toContain('mio:ren');
+    await expect(page.getByTestId('post-business-panel').locator('button:visible, a:visible')).toHaveCount(hasStory ? 2 : 1);
     await expect(page.getByTestId('continue-button')).toBeFocused();
+    if (hasStory) {
+      const stories = page.getByRole('button', { name: /골목 이야기/ });
+      await page.keyboard.press('Shift+Tab');
+      await expect(stories).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.locator('.alley-index button').first().click();
+      await expect(page.locator('.pair-row')).toHaveCount(summary.encounters.length);
+      if (dayId === 'd1') await expect(page.locator('.pair-row')).toContainText('첫 인사');
+      await page.keyboard.press('Escape');
+      await expect(stories).toBeFocused();
+      await page.keyboard.press('Tab');
+    }
     for (const key of ['Tab', 'Shift+Tab', 'Escape', 'ArrowRight']) await page.keyboard.press(key);
     await expect(page.getByTestId('continue-button')).toBeFocused();
     await expect(page.locator('#runtimePausePanel')).toBeHidden();
@@ -82,9 +131,12 @@ for (const dayId of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']) {
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(page.viewportSize().height);
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width);
-    await page.screenshot({ animations: 'disabled', path: test.info().outputPath(`${dayId}-stage-clear.png`) });
+    await page.screenshot({ animations: 'disabled', path: test.info().outputPath(`${dayId}-ledger.png`) });
     await page.reload();
     await expect(page.getByTestId('continue-button')).toBeVisible();
+    await expect(scene).toBeHidden();
+    if (dayId === 'd2') await expect(page.locator('#resultGuestText')).toContainText('부탁하신 대로');
+    await expect(page.getByTestId('continue-button')).toBeFocused();
     await expect(page.getByTestId('result-earnings')).toHaveText(`+${reward.balance}`);
     await expect(page.getByTestId('result-reputation')).toHaveText(`+${reward.reputation}`);
     expect(await page.evaluate(() => window.__d1GameDebug.campaignState().economy)).toEqual(saved);
@@ -104,7 +156,9 @@ test('저장 실패는 보상을 유지하고 재시도하며 한 번만 지급�
     };
   });
   await page.getByTestId('post-business-action').click();
+  await page.getByTestId('closing-skip').click();
   await expect(page.getByRole('button', { name: '저장 다시 시도' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '저장 다시 시도' })).toBeFocused();
   await expect(page.getByTestId('continue-button')).toBeHidden();
   const before = await page.getByTestId('result-earnings').textContent();
   expect((await page.evaluate(() => window.__d1GameDebug.campaignState())).campaign.completedDayIds).toEqual(['d1']);
@@ -123,6 +177,8 @@ test('구형 부분 정산을 자동 완료하고 0건·명성 감소를 과장�
   const errors = await install(page, 'd1', { fail: true, partialSettlement: true });
   await expect(page.getByTestId('continue-button')).toBeVisible();
   await expect(page.getByTestId('post-business-title')).toHaveText('영업 종료');
+  await expect(page.getByTestId('result-orders')).toHaveText(/^0 \/ \d+$/);
+  await expect(page.getByTestId('closing-scene')).toBeHidden();
   await expect(page.getByTestId('result-reputation')).toHaveText(/^-\d+$/);
   await page.screenshot({ animations: 'disabled', path: test.info().outputPath('failed-day-result.png') });
   expect((await page.evaluate(() => window.__d1GameDebug.campaignState())).economy.settlements).toHaveLength(1);

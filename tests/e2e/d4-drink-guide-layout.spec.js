@@ -2,9 +2,12 @@ import { expect, test } from '@playwright/test';
 
 async function openDrinkStation(page) {
   await page.goto('/src/d1-game.html?day=d4&devUnlock=1&reset=1');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok && window.__d1GameDebug.lifecycle() === 'ready')).toBe(true);
   await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-DRINK'));
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug.activeScreen())).toBe('SCR-SVC-DRINK');
+  // 전환 요청 직후에는 아직 손님 화면이고 패널의 이동 클래스도 붙기 전이다.
+  await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
+  await expect(page.getByTestId('highball-panel')).toBeVisible();
   await expect(page.getByTestId('highball-panel')).toHaveClass(/is-art-ready/);
   await expect(page.getByTestId('highball-panel')).not.toHaveClass(/is-scene-moving/, { timeout: 2_000 });
 }
@@ -71,7 +74,7 @@ test('D4 드링크 안내는 같은 정보 구조와 기준선으로 배치되�
 // 순간 작업대가 한 번 튀어 오른다. 진입 첫 프레임부터 정착까지 기준선이 같아야 한다.
 test('드링크로 들어올 때 하이볼 작업대 기준선이 튀지 않는다', async ({ page }) => {
   await page.goto('/src/d1-game.html?day=d4&devUnlock=1&reset=1');
-  await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok && window.__d1GameDebug.lifecycle() === 'ready')).toBe(true);
   await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-GRILL'));
   await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
 
@@ -132,7 +135,7 @@ test('하이볼이 열린 날에는 맥주 세트가 왼쪽으로 비켜나고 �
 test('하이볼이 없는 날에는 맥주 세트를 옮기지 않는다', async ({ page }) => {
   const beerAt = async (day) => {
     await page.goto(`/src/d1-game.html?day=${day}&devUnlock=1&reset=1`);
-    await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok)).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__d1GameDebug?.businessSession?.().ok && window.__d1GameDebug.lifecycle() === 'ready')).toBe(true);
     await page.evaluate(() => window.__d1GameDebug.requestScreen('SCR-SVC-DRINK'));
     await expect.poll(() => page.evaluate(() => window.__d1GameDebug.isTransitioning())).toBe(false);
     return page.evaluate(() => window.__d1GameDebug.screenPosOf('glassRack').x);

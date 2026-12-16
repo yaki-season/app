@@ -191,6 +191,7 @@ describe('D1 전체 영업일 도메인', () => {
     }).state;
     expect(state.phase).toBe(D1_DAY_PHASE.SETTLEMENT);
     expect(state.settlement.summary).toMatchObject({
+      encounters: ['mio:ren'],
       customers: { visited: 4, lost: 0, cleanedSeats: 4 },
       orders: { accepted: 4, completed: 4, abandoned: 0 },
       quality: { Perfect: 8, Good: 0, OK: 0, Fail: 0 },
@@ -211,6 +212,60 @@ describe('D1 전체 영업일 도메인', () => {
       ready: true,
     });
     expect(validateD1BusinessDayState(state, definition)).toEqual({ valid: true, errors: [] });
+    expect(state.settlement.summary.encounters).not.toBe(state.encounters);
+    state.settlement.summary.encounters = [];
+    expect(validateD1BusinessDayState(state, definition).valid).toBe(false);
+  });
+
+  it('미접수 동행은 착석 후 시간이 흘러야 만나며 정지·재개·재접속으로 중복되지 않는다', () => {
+    let state = advance(completeTsukioka(initialState()), 29_000);
+    expect(state.customers['D1-OFFICE-A'].phase).toBe(D1_CUSTOMER_PHASE.THINKING);
+    expect(advance(state, 0).encounters).toEqual([]);
+    state = advance(command(state, 'pause', 'pause').state, 20_000);
+    expect(state.encounters).toEqual([]);
+    state = advance(command(state, 'resume', 'resume').state, 1);
+    expect(state.encounters).toEqual(['mio:ren']);
+    const restored = JSON.parse(JSON.stringify(state));
+    expect(validateD1BusinessDayState(restored, definition).valid).toBe(true);
+    expect(advance(restored, 30_000).encounters).toEqual(['mio:ren']);
+    for (const encounters of [null, 'mio:ren', ['ren:mio'], ['ren:ren'], ['ren:sae'], ['mio:ren', 'mio:ren']]) {
+      expect(validateD1BusinessDayState({ ...restored, encounters }, definition).valid).toBe(false);
+    }
+  });
+
+  it('구 저장에서 이미 퇴장한 사람들의 만남은 소급하지 않는다', () => {
+    const seated = advance(completeTsukioka(initialState()), 40_000);
+    const leaving = serve(accept(seated, 'D1-ORDER-002-A'), 'D1-OFFICE-A', 'beer', 1, D1_QUALITY.FAIL);
+    expect(leaving.customers['D1-OFFICE-B'].phase).toBe(D1_CUSTOMER_PHASE.LEAVING);
+    delete leaving.encounters;
+    expect(validateD1BusinessDayState(leaving, definition).valid).toBe(true);
+    expect(advance(leaving, 220_000).encounters).toEqual([]);
+  });
+
+  it('한 번에 시간을 넘겨도 식사 끝 100ms의 동석과 퇴장 순간의 입장을 구분한다', () => {
+    const eating = completeOfficePair(advance(completeTsukioka(initialState()), 29_000));
+    const encounters = (overlapMs) => {
+      const day = structuredClone(fixture);
+      day.waves[2].atMs = eating.clock.elapsedMs + day.timingMs.eat - overlapMs;
+      return advanceD1BusinessDay(eating, createD1BusinessDayDefinition(day), 16_000).encounters;
+    };
+    expect(encounters(100)).toEqual(['mio:ren', 'mio:sae', 'ren:sae']);
+    expect(encounters(0)).toEqual(['mio:ren']);
+  });
+
+  it('여러 파동을 한 번에 지나도 겹친 모든 쌍만 기록하고 익명·퇴장·청소 중인 손님은 뺀다', () => {
+    const day = JSON.parse(readFileSync(new URL('../../content/releases/d6-business-day-domain.v1.json', import.meta.url)));
+    day.waves[2].customers[0].id = 'D6-EXTRA-1';
+    day.limits.maxActiveOrders = 5;
+    const def = createBusinessDayDefinition(day);
+    let state = createD1BusinessDayState({ definition: def, runId: 'encounters' });
+    state = advanceD1BusinessDay(state, def, 6_000);
+    state = dispatchD1Command(state, def, { eventId: 'accept', type: 'accept-order', orderId: 'D6-ORDER-001' }).state;
+    state = dispatchD1Command(state, def, { eventId: 'fail', type: 'serve-item', customerId: 'REGULAR_TSUKIOKA',
+      menuId: 'beer', quality: D1_QUALITY.FAIL }).state;
+    state = advanceD1BusinessDay(state, def, 53_000);
+    expect(state.encounters.toSorted()).toEqual(['akane:genji', 'akane:ren', 'akane:sae', 'genji:ren', 'genji:sae', 'ren:sae']);
+    expect(validateD1BusinessDayState(state, def).valid).toBe(true);
   });
 
   it('마지막 착석 손님이 나가면 정리 완료를 기다리지 않고 13초 안에 다음 손님을 입장시킨다', () => {

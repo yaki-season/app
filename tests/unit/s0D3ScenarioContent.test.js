@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { D4_EPILOGUE_PAGES, D5_EPILOGUE_PAGES, S0_D4_STORY_SCENES,
-  S0_INTERACTIONS, speakerById, validateS0D4Content } from '../../src/scenario/s0-d3-content.js';
+  S0_INTERACTIONS, d2ClosingText, speakerById, validateS0D4Content } from '../../src/scenario/s0-d3-content.js';
 import { readFileSync } from 'node:fs';
 import { createD1BusinessDayDefinition, createD1BusinessDayState, advanceD1BusinessDay, dispatchD1Command } from '../../src/domain/businessDay/d1BusinessDay.js';
 import { buildGuestScene } from '../../src/scenario/guestStories.js';
@@ -43,5 +43,20 @@ describe('캠페인 이야기 연결', () => {
         expect(page.paragraphs.every(p => p.trim().length > 0)).toBe(true);
       }
     }
+  });
+  it('둘째 날 첫 손님을 맞을 때 전날에 받은 잔이나 오늘의 주문을 단정하지 않는다', () => {
+    const opening = S0_D4_STORY_SCENES.find(scene => scene.sceneId === 'SCN-D2-PREOPEN');
+    expect(opening.lines.map(line => line.speakerId)).toEqual(['CHAR-AKI', 'CHAR-AKI', 'CHAR-TSUKIOKA']);
+    expect([...opening.lines.slice(1).map(line => line.text), ...opening.skipSummary].join(' '))
+      .not.toMatch(/어제|잔 자국|퇴근길|맥주|먼저/);
+  });
+  it('둘째 날에 실제로 모모를 낸 경우만 마감 때 첫 모모를 기록한다', () => {
+    const closing = S0_D4_STORY_SCENES.find(scene => scene.sceneId === 'SCN-D2-POST');
+    expect(closing.lines).toHaveLength(2);
+    expect(closing.lines[0].text).not.toContain('모모');
+    expect(d2ClosingText(['guest:tsukioka:d2:ordered', 'guest:ren:d2:served:beer', 'guest:ren:d3:served:momo']))
+      .toBe(closing.lines[0].text);
+    expect(d2ClosingText(['guest:ren:d2:served:momo'])).toContain('첫 모모');
+    expect(d2ClosingText(['guest:tsukioka:d2:served:momo'])).toContain('첫 모모');
   });
 });

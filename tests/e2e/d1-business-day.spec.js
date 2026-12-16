@@ -160,6 +160,7 @@ test('시간·완성품 fixture 기반 정적 release 통합으로 D1 단일 결
   await expect(page.getByTestId('post-business-panel')).toBeVisible();
   await expect(page.getByTestId('post-business-action')).toHaveText('숯불 낮추기');
   await page.getByTestId('post-business-action').click();
+  await page.getByTestId('closing-skip').click();
   await expect.poll(() => D(page, 'businessView').then((view) => view.phase)).toBe('complete');
   const golden = (await D(page, 'businessView')).settlement.summary;
   expect(golden).toMatchObject({
@@ -171,8 +172,11 @@ test('시간·완성품 fixture 기반 정적 release 통합으로 D1 단일 결
   expect(golden.operations.elapsedMs).toBeGreaterThanOrEqual(245_000);
   expect(golden.operations.elapsedMs).toBeLessThan(250_000);
 
-  // 마감 한 번으로 자동 저장되고 보상 두 값과 진행 버튼만 남는다.
-  await expect(page.getByTestId('post-business-title')).toHaveText('스테이지 클리어!');
+  // 연출을 건너뛰어도 장부와 후일담은 같은 정산을 쓴다.
+  await expect(page.getByTestId('post-business-title')).toHaveText('영업 종료');
+  await expect(page.getByTestId('result-sales')).toHaveText('33');
+  await expect(page.getByTestId('result-tip')).toHaveText('8');
+  await expect(page.getByTestId('result-orders')).toHaveText('4 / 4');
   await expect(page.getByTestId('result-earnings')).toHaveText('+41');
   await expect(page.getByTestId('result-reputation')).toHaveText('+12');
   await expect(page.getByTestId('post-business-action')).toBeHidden();
@@ -180,7 +184,7 @@ test('시간·완성품 fixture 기반 정적 release 통합으로 D1 단일 결
 
   await expect.poll(() => D(page, 'businessView').then((view) => view.phase)).toBe('complete');
   await expect(page.getByTestId('result-overlay')).toBeVisible();
-  await expect(page.getByTestId('result-message')).toContainText('D1 영업 완료');
+  await expect(page.getByTestId('result-message')).toContainText('첫째 날 영업 종료');
   expect(await D(page, 'campaignState')).toMatchObject({
     campaign: {
       nodeId: 'd2',

@@ -80,8 +80,13 @@ test('접수 전 메뉴를 감추고 두 손님의 인사·배웅 대기열을 �
   expect(errors).toEqual([]);
 });
 
-for (const day of ['d2', 'd3', 'd4', 'd5']) {
-  test(`${day} 렌·미오의 실제 접수 대사·양념·공유 식사 배웅`, async ({ page }) => {
+const party = {
+  d2: { A: 'ren', B: 'mio' }, d3: { RIN: 'rin' },
+  d4: { SOTA: 'sota', B: 'mio' }, d5: { RIN: 'rin' },
+};
+for (const [day, profiles] of Object.entries(party)) {
+  const scenes = beat => Object.values(profiles).map(key => `SCN-${day.toUpperCase()}-${key.toUpperCase()}-${beat}`).sort();
+  test(`${day} 일행의 실제 접수 대사·양념과 단골만의 배웅`, async ({ page }) => {
     test.setTimeout(60000);
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     // 날짜/선행 파동은 fixture로 격리하고 대상 인물의 접수·대화는 일반 버튼으로 진행한다.
@@ -95,7 +100,7 @@ for (const day of ['d2', 'd3', 'd4', 'd5']) {
     for (let wave = 0; wave < 18; wave++) {
       await D(page, 'businessAdvance', 6000);
       let view = await D(page, 'businessView');
-      pair = view.seats.filter(s => [`${day.toUpperCase()}-OFFICE-A`, `${day.toUpperCase()}-OFFICE-B`].includes(s.customerId));
+      pair = view.seats.filter(s => s.groupId === day.toUpperCase() + '-GROUP-OFFICE');
       if (pair.length === 2 && pair.every(s => s.canOrder)) break;
       for (const seat of view.seats.filter(s => s.canOrder)) await command('accept-order', { orderId: seat.orderId });
       view = await D(page, 'businessView');
@@ -116,10 +121,10 @@ for (const day of ['d2', 'd3', 'd4', 'd5']) {
       arrivals.set(id, (arrivals.get(id) ?? '') + await page.locator('#departureCutsceneLine').textContent());
       await page.locator('#departureCutsceneContinue').click();
     }
-    expect([...arrivals.keys()].sort()).toEqual([`SCN-${day.toUpperCase()}-MIO-ARRIVAL`, `SCN-${day.toUpperCase()}-REN-ARRIVAL`]);
+    expect([...arrivals.keys()].sort()).toEqual(scenes('ARRIVAL'));
     const view = await D(page, 'businessView');
-    for (const [index, key] of ['ren', 'mio'].entries()) {
-      const customerId = `${day.toUpperCase()}-OFFICE-${index ? 'B' : 'A'}`;
+    for (const [suffix, key] of Object.entries(profiles)) {
+      const customerId = day.toUpperCase() + '-OFFICE-' + suffix;
       const seat = view.seats.find(s => s.customerId === customerId);
       const order = view.orders.find(o => o.orderId === seat.orderId);
       for (const line of order.lines) expect(arrivals.get(`SCN-${day.toUpperCase()}-${key.toUpperCase()}-ARRIVAL`)).toContain(line.menuLabel);
@@ -129,12 +134,13 @@ for (const day of ['d2', 'd3', 'd4', 'd5']) {
         await command('serve-item', { customerId: order.customerId, menuId: line.menuId, seasoning: line.seasoning, quality: 'Perfect' });
     await D(page, 'businessAdvanceWithCutscene', 15010);
     const departures = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < Object.keys(profiles).length; i++) {
       await expect(page.locator('#departureCutscene')).toBeVisible();
       departures.push(await page.locator('#departureCutscene').getAttribute('data-scene-id'));
       await page.locator('#guestSceneSkip').click();
     }
-    expect(departures.sort()).toEqual([`SCN-${day.toUpperCase()}-MIO-DEPARTURE`, `SCN-${day.toUpperCase()}-REN-DEPARTURE`]);
+    expect(departures.sort()).toEqual(scenes('DEPARTURE'));
+    await expect(page.locator('#departureCutscene')).toBeHidden();
     expect(errors).toEqual([]);
   });
 }

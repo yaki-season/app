@@ -201,11 +201,11 @@ function render() {
   const resultVisible = state.status === STATUS.SERVED || state.status === STATUS.FAILED;
   el('resultOverlay').hidden = !resultVisible;
   if (state.status === STATUS.FAILED) {
-    el('resultMessage').textContent = '꼬치가 타버렸습니다. 다시 만들어 볼까요?';
+    el('resultMessage').textContent = '꼬치가 탔어요. 다시 만들어 볼까요?';
     R.setCustomerState('retry');
   } else if (state.status === STATUS.SERVED) {
     el('resultMessage').textContent =
-      state.servedQuality === 'good' ? '츠키오카가 만족했습니다!' : '조금 과하게 익었다고 아쉬워합니다.';
+      state.servedQuality === 'good' ? '츠키오카 씨가 맛있게 드셨어요!' : '조금 많이 익었다고 하시네요.';
   }
 }
 

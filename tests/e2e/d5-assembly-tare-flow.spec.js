@@ -88,9 +88,12 @@ async function bootD5Assembly(page) {
 }
 
 async function assembleKawa(page) {
+  const { width, height } = page.viewportSize();
+  const label = await page.getByTestId('label-binTorikawa').boundingBox();
   for (let index = 1; index <= 5; index += 1) {
-    // 토리카와 선택 중에는 같은 닭 재료 통이 접힌 닭껍질 한 조각을 공급한다.
-    await clickObject(page, 'binTorikawa');
+    // 해금된 맨 왼쪽 칸의 그림과 이름표를 번갈아 누른다.
+    if (index % 2) await page.mouse.click(width * .08, height * .5);
+    else await page.mouse.click(label.x + label.width / 2, label.y + label.height / 2);
     await expect.poll(() => D(page, 'cookAssemblyProgress').then(({ index: value }) => value)).toBe(index);
     await expect.poll(() => D(page, 'assemblyArtRuntime').then(({ kawa }) => (
       kawa.build.ingredientCount
@@ -116,6 +119,36 @@ async function sweepAssemblySkewer(page, endRatio = 1) {
 
 test('D5 토리카와를 조립해 타레를 바르고 그릴에서 완벽으로 회수한다', async ({ page }) => {
   await bootD5Assembly(page);
+  await page.getByTestId('recipe-book-toggle').click();
+  await expect(page.getByTestId('recipe-book-kawa')).toContainText('한 면당 10~14초');
+  await page.getByTestId('recipe-book-close').click();
+  const picker = page.locator('#assemblyRecipePicker');
+  await expect(picker.getByRole('button')).toHaveCount(3);
+  for (const [menuId, name, cut] of [
+    ['negima', '네기마', '닭다리살 + 대파'],
+    ['momo', '모모', '닭다리살'],
+    ['kawa', '토리카와', '닭껍질'],
+  ]) {
+    const button = picker.locator(`button[data-menu-id="${menuId}"]`);
+    await expect(button).toHaveAccessibleName(name);
+    await expect(button.getByText(name, { exact: true })).toBeVisible();
+    await expect(button.getByText(cut, { exact: true })).toBeVisible();
+    const image = button.locator('img');
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  }
+  let previousRight = 0;
+  for (const [bin, name] of [['binTorikawa', '닭껍질'], ['binChicken', '닭다리살'], ['binLeek', '대파']]) {
+    const label = page.getByTestId(`label-${bin}`);
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText(name);
+    const box = await label.boundingBox();
+    expect(box.x).toBeGreaterThan(previousRight);
+    previousRight = box.x + box.width;
+    if (bin !== 'binTorikawa') await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  await expect(page.locator('#labelLayer [data-next="true"]')).toHaveText(['닭껍질']);
+  expect(await D(page, 'cookAssemblyProgress')).toMatchObject({ menuId: 'kawa', index: 0 });
   await assembleKawa(page);
 
   const pot = page.getByTestId('assembly-tare-pot');
@@ -229,6 +262,9 @@ test('완료 전 타레 도포 범위를 저장하고 새 문서에서 토리카
   }).toBe('approved');
   await page.getByRole('button', { name: '조립', exact: true }).click();
   await waitForScreen(page, 'SCR-SVC-ASSEMBLY');
+  const picker = page.getByTestId('assembly-recipe-picker');
+  await expect(picker.getByRole('button', { name: '토리카와', pressed: true })).toBeVisible();
+  await expect(picker.locator('button:not([data-menu-id="kawa"]):disabled')).toHaveCount(2);
   await expect.poll(() => D(page, 'cookAssemblyProgress')).toMatchObject({
     menuId: 'kawa',
     index: 5,
@@ -239,5 +275,24 @@ test('완료 전 타레 도포 범위를 저장하고 새 문서에서 토리카
   });
   await expect(page.getByRole('progressbar', { name: '타레 도포 범위' }))
     .toHaveAttribute('aria-valuenow', String(Math.round(partial.tareCoverage * 100)));
-  await expect(page.getByTestId('assembly-tare-pot')).toBeEnabled();
+  await expect(page.locator('#assemblyTareFill [data-painted]')).toHaveCount(partial.tareZones.length);
+  await expect(pot).toBeEnabled();
+  await pot.click();
+  await sweepAssemblySkewer(page, 0.25);
+  expect((await D(page, 'cookAssemblyProgress')).tareZones).toEqual(partial.tareZones);
+  await pot.press('ArrowRight');
+  const combined = await D(page, 'cookAssemblyProgress');
+  expect(combined.tareZones).toEqual([...partial.tareZones, 5, 6, 7, 8, 9]);
+  await page.getByTestId('assembly-undo').click();
+  expect(await D(page, 'cookAssemblyProgress')).toMatchObject({
+    index: 4, complete: false, tareZones: [], tareCoverage: 0, tarePrepared: false,
+  });
+  const skin = page.getByTestId('label-binTorikawa');
+  await skin.press('Enter');
+  await page.getByTestId('label-jigSkewer').click();
+  await skin.focus();
+  await page.keyboard.down('Space');
+  await expect.poll(() => D(page, 'cookAssemblyIndex')).toBe(5);
+  await page.keyboard.up('Space');
+  expect(await D(page, 'cookWaitingProducts')).toHaveLength(1);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHighballStation, evaluateHighballQuality } from '../../src/application/stations/highballStation.js';
+import { createHighballStation, evaluateHighballQuality, highballAdjustment } from '../../src/application/stations/highballStation.js';
 import { createInstantServiceStation } from '../../src/application/stations/instantServiceStation.js';
 
 describe('D4 즉시 제공 스테이션', () => {
@@ -23,6 +23,14 @@ describe('D4 즉시 제공 스테이션', () => {
 });
 
 describe('D4 하이볼 스테이션', () => {
+  it.each([
+    [1, 2.3, 'OK', 'soda'], [0.85, 3, 'Good', 'whiskey'], [1, 3, 'Perfect', null],
+    [1.35, 2.1, 'OK', 'soda'], [1.35, 3.4, 'Good', null], [1.7, 3, 'OK', null],
+    [1.6, 0.1, null, 'soda'], [0, 3.6, null, 'whiskey'],
+  ])('위스키 %s, 탄산수 %s에서 레몬을 올리기 전 잔의 여유와 등급을 함께 본다', (whiskey, soda, expectedQuality, add) => {
+    expect(highballAdjustment(whiskey, soda)).toEqual({ expectedQuality, add });
+  });
+
   it('잔→얼음→위스키 1→탄산수 3→레몬을 Perfect로 완성한다', () => {
     const station = createHighballStation();
     expect(station.placeGlass().ok).toBe(true);
@@ -31,7 +39,10 @@ describe('D4 하이볼 스테이션', () => {
     station.release(1_000);
     expect(station.press('soda', 1_000).ok).toBe(true);
     station.release(4_000);
+    expect(createHighballStation({ snapshot: station.snapshot() }).view().adjustment)
+      .toEqual({ expectedQuality: 'Perfect', add: null });
     const result = station.addLemon();
+    expect(station.view().adjustment).toBeNull();
     expect(result.ok).toBe(true);
     expect(result.completed).toMatchObject({ menuId: 'highball', quality: 'Perfect' });
     // 레몬을 올려도 잔은 작업대에 남는다. 플레이어가 집어 올려야 픽업대로 간다(생맥주와 같은 흐름).

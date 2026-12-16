@@ -7,7 +7,7 @@ test('새 영업은 조작하기 전부터 배정 seed와 버전을 저장한다
   // 저장은 화면 제시가 끝난 시점에 처음 일어난다. session.ok만 보면 그 전을 읽는다.
   await page.waitForFunction(() => window.__d1GameDebug?.lifecycle?.() === 'ready');
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), FIRST_ORDER_RUNTIME_STORAGE_KEY);
-  expect(saved.customerRandomizationVersion).toBe(2);
+  expect(saved.customerRandomizationVersion).toBe(4);
   expect(saved.daySeed).toBeGreaterThan(0);
   expect(saved.business).toBeTruthy();
   await page.evaluate(() => history.replaceState(null, '', '/d1-game.html?day=d6'));

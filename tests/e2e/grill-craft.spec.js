@@ -45,7 +45,7 @@ test('실입력: 원본 네기마 두 개를 조립하고 독립 양면을 굽�
     await expect.poll(async () => (await D(page, 'cookSlots'))[slot].frontDoneness, { timeout: 14000, intervals: [120] }).toBe('perfect');
     const before = (await D(page, 'cookSlots'))[slot].frontElapsedSec;
     await page.keyboard.press(String(slot + 1));
-    await expect(page.getByTestId(`grill-feedback-${slot}`)).toHaveText('앞면 노릇하게');
+    await expect(page.getByTestId(`grill-feedback-${slot}`)).toHaveText('앞면이 노릇해졌어요');
     await expect.poll(async () => (await D(page, 'cookSlots'))[slot].contactFace).toBe('back');
     expect((await D(page, 'cookSlots'))[slot].frontElapsedSec).toBeLessThan(before + .8);
     await expect(page.getByTestId(`grill-status-${slot}`).locator('[data-face="front"]')).toHaveAttribute('data-doneness', 'perfect');
@@ -56,7 +56,7 @@ test('실입력: 원본 네기마 두 개를 조립하고 독립 양면을 굽�
     await expect.poll(async () => (await D(page, 'cookSlots'))[slot].nextAction, { timeout: 14000, intervals: [120] }).toBe('retrieve');
     await expect.poll(async () => (await D(page, 'rawNegimaRuntime')).slots[slot].visibleSpriteStage).toBe('proper');
     await object(page, `pgSlot${slot}`);
-    await expect(page.getByTestId(`grill-feedback-${slot}`)).toHaveText('완벽 · 양면 딱 좋게');
+    await expect(page.getByTestId(`grill-feedback-${slot}`)).toHaveText('완벽 · 양쪽 다 잘 익었어요');
   }
   expect((await D(page, 'dockItems')).filter(item => item.menuId === 'negima').map(item => item.label)).toEqual(['Perfect', 'Perfect']);
   expect((await D(page, 'grillCraft')).embers.bursts).toBeGreaterThanOrEqual(4);
@@ -83,7 +83,7 @@ test('모모·토리카와도 각 메뉴의 익힘과 같은 뒤집기·회수 �
   await page.getByTestId('grill-status-0').click();
   await page.getByTestId('grill-status-1').click();
   expect((await D(page, 'dockItems')).map(i => [i.menuId, i.label])).toEqual([['momo', 'Perfect'], ['kawa', 'Perfect']]);
-  await expect(page.getByTestId('grill-feedback-1')).toHaveText('완벽 · 양면 딱 좋게');
+  await expect(page.getByTestId('grill-feedback-1')).toHaveText('완벽 · 양쪽 다 잘 익었어요');
   expect(errors).toEqual([]);
 });
 
@@ -185,5 +185,30 @@ test('탄 앞면은 뒤집고 새로고침해도 경고를 유지하며 다른 �
   await expect(page.getByTestId('grill-status-0')).toHaveAttribute('data-tone', 'burnt');
   await object(page, 'pgSlot0');
   expect((await D(page, 'dockItems'))[0].label).toBe('Fail');
+  expect(errors).toEqual([]);
+});
+
+test('화력 조작은 칸별로 적용하고 다른 작업대에 가도 보온을 유지한다', async ({ page }) => {
+  const errors = await boot(page);
+  await nav(page, 'GRILL');
+  for (const menuId of ['negima', 'kawa']) {
+    await D(page, 'cookFillAssembly', menuId);
+    await page.getByTestId(`grill-waiting-${menuId}`).locator('[data-seasoning="salt"]').click();
+  }
+  const mode = (index, heat) => page.getByTestId(`grill-heat-${index}`).locator(`[data-heat="${heat}"]`);
+  await mode(0, 'warm').click();
+  await mode(1, 'high').press('Enter');
+  await expect(mode(0, 'warm')).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode(1, 'high')).toHaveAttribute('aria-pressed', 'true');
+  const before = await D(page, 'cookSlots');
+  await nav(page, 'ASSEMBLY');
+  await D(page, 'cookElapse', 1);
+  const after = await D(page, 'cookSlots');
+  expect(after[0].frontElapsedSec).toBe(before[0].frontElapsedSec);
+  expect(after[1].frontElapsedSec - before[1].frontElapsedSec).toBeGreaterThanOrEqual(1.5);
+  await nav(page, 'GRILL');
+  await D(page, 'cookElapse', 6);
+  await expect(mode(0, 'warm')).toBeDisabled();
+  await expect(mode(0, 'normal')).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });

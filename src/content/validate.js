@@ -4,6 +4,7 @@
 
 import Ajv from 'ajv';
 import { checkContentRules } from './rules.js';
+import { businessDayUnlocks } from './businessDay.js';
 
 // bundle: { processes, recipes, customers, days }
 // schemas: { process, recipe, customerType, day } — 파싱된 JSON Schema
@@ -38,6 +39,19 @@ export function validateContent(bundle, schemas) {
   // 2. 교차 규칙(참조·중복·구간 순서·상태)은 런타임과 공유한다
   const cross = checkContentRules(bundle);
   errors.push(...cross.errors);
+
+  // 구 campaign 자료가 실제 영업일과 다른 메뉴를 가르치지 않도록 빌드에서 대조한다.
+  for (const day of bundle.days ?? []) {
+    if (!Array.isArray(day?.availableMenuIds)) continue;
+    try {
+      const { menuIds } = businessDayUnlocks(day.id);
+      if (menuIds.length !== day.availableMenuIds.length || menuIds.some(id => !day.availableMenuIds.includes(id))) {
+        errors.push(`[day:${day.id}] 영업일 해금 메뉴와 일치하지 않음`);
+      }
+    } catch (cause) {
+      errors.push(cause.message);
+    }
+  }
 
   return { valid: errors.length === 0, errors };
 }

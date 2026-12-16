@@ -7,11 +7,16 @@ describe('완성품 선택 보존', () => {
     const dock = createPreparedDock({ container: null });
     const bad = dock.add({ menuId: 'beer', quality: 'Fail' });
     const good = dock.add({ menuId: 'beer', quality: 'Perfect' });
-    dock.select(good);
-    expect(dock.consumeId(good)).toMatchObject({ id: good, quality: 'Perfect' });
-    expect(dock.items()).toEqual([expect.objectContaining({ id: bad, quality: 'Fail' })]);
-    expect(dock.consumeId(good)).toBeNull();
-    expect(dock.count()).toBe(1);
+    const last = dock.add({ menuId: 'beer', quality: 'Perfect' });
+    expect(dock.selectedId()).toBeNull();
+    dock.select(last);
+    expect(dock.selectedBatchIds(2)).toEqual([last, good]);
+    expect(dock.consumeIds([last, last])).toEqual([]);
+    expect(dock.consumeIds([last, 'missing'])).toEqual([]);
+    expect(dock.consumeId(last)).toMatchObject({ id: last, quality: 'Perfect' });
+    expect(dock.selectedId()).toBeNull();
+    expect(dock.consumeId(last)).toBeNull();
+    expect(dock.items().map(item => item.id)).toEqual([bad, good]);
   });
 });
 

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { makeCamera, billboard, worldAtScreen, anchorToWorld, lerp, ASPECT, TAN_HALF } from './sceneMath.js';
 import { PLAYER_EYE, LAYER_Z, OBJECTS, SCREENS, SCREEN_BY_ID, SEAT_IDS, SEAT_ACTOR_MOOD, SEAT_ACTOR_TEXTURE, SEAT_ACTOR_UV, computeSeats, DEFAULT_SEAT_CAP, computeGrillSlots, GRILL_SLOT_KEYS } from '../config/screenLayout.js';
+import { mapAssemblyBins } from './assemblyTrayGeometry.js';
 import { runtimeAssetUrl } from '../assets/runtimeAssetResolver.js';
 
 export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) {
@@ -21,7 +22,7 @@ export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) 
   let textureErrorCount = 0;
   // 매니페스트 URL(/assets/…)을 정적 서버 경로(/src에서 /public/assets/…)로 해석해 로드한다.
   function texture(url) {
-    const resolved = runtimeAssetUrl(url);
+    const resolved = url.startsWith('data:image/svg+xml') ? url : runtimeAssetUrl(url);
     if (texCache.has(resolved)) return texCache.get(resolved);
     pendingTextures += 1;
     const tex = loader.load(
@@ -84,6 +85,7 @@ export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) 
       const z = LAYER_Z[def.layer];
       const mat = new THREE.MeshBasicMaterial({ map: texture(runtimeUrlForId(def.stableAssetId, def.companionRole)), transparent: !def.opaque, depthTest: false, depthWrite: false });
       const mesh = billboard(cam, def.full ? { x: 0, y: 0, width: 1, height: 1 } : def.rect, z, mat);
+      if (def.bins) mapAssemblyBins(mesh.geometry, def.bins);
       if (def.full) {
         const scale = def.imageScale ?? 1;
         mesh.scale.set(def.imageScaleX ?? scale, def.imageScaleY ?? scale, 1);
@@ -134,6 +136,7 @@ export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) 
       colorWrite: false,
     });
     const mesh = billboard(cam, def.hitRect, LAYER_Z.interactive + 0.01, mat);
+    if (def.bin) mapAssemblyBins(mesh.geometry, [def.bin], def.hitRect);
     mesh.renderOrder = 200;
     mesh.userData.objectKey = key;
     mesh.userData.interactionTarget = true;
@@ -622,6 +625,7 @@ export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) 
     // 그 한 프레임이 비어 검게 뜬다(교대 프레임 애니메이션의 첫 전환).
     // companion에는 frame-manifest JSON도 있다. 그것을 TextureLoader에 넣으면
     // 이미지 디코딩 오류로 진입 준비 전체가 실패하므로 raster만 미리 읽는다.
+    cookingTexture: texture,
     warmTexture: (url) => { if (url && /\.(?:png|webp|jpe?g|avif)(?:[?#]|$)/i.test(url)) texture(url); },
     setArtUrl: (key, url) => {
       const mesh = artMesh[key];
@@ -722,14 +726,27 @@ export function createProductionRenderer(canvas, { runtimeAssets = null } = {}) 
         a.material.needsUpdate = true;
       }
     },
-    setSeatActorFrame: (seatId, { scale = 1, offsetY = 0, offsetX = 0 } = {}) => {
+    setSeatActorFrame: (seatId, { scale = 1, offsetY = 0, offsetX = 0, portrait } = {}) => {
       const actor = seatActorMesh[seatId];
       const seatIndex = SEAT_IDS.indexOf(seatId);
       if (!actor || seatIndex < 0 || seatIndex >= seatCapacity) return;
-      const frameKey = `${seatCapacity}:${seatLayoutMode}:${scale}:${offsetY}:${offsetX}`;
+      const frameKey = `${seatCapacity}:${seatLayoutMode}:${scale}:${offsetY}:${offsetX}:${portrait?.key ?? ""}`;
       if (actor.userData.frameKey === frameKey) return;
       const seat = computeSeats(seatCapacity, { layoutMode: seatLayoutMode })[seatIndex];
       const seatCenterX = seat.actor.x + seat.actor.width / 2;
+      if (portrait) {
+        // 정방형 셀 폭을 좌석 간격보다 작게 잡고, 허리 절단면은 카운터 뒤로 넣는다.
+        const width = 0.151;
+        const height = width * ASPECT;
+        placeBillboard(actor, seatCam, { x: seatCenterX - width / 2, y: 0.737 - height, width, height }, LAYER_Z.actor, true);
+        const { col, row } = portrait;
+        cropUV(actor.geometry, { u0: (col + 0.006) / 3, u1: (col + 0.994) / 3,
+          v0: (1 - row + 0.006) / 2, v1: (2 - row - 0.006) / 2 });
+        actor.scale.set(1, 1, 1);
+        actor.userData.restPosition = actor.position.clone();
+        actor.userData.frameKey = frameKey;
+        return;
+      }
       // Approved customer states use the same complete 1920x1080 layer contract as
       // Tsukioka. Move that complete layer horizontally to the assigned seat instead
       // of squeezing it into the old portrait-shaped seat billboard. offsetX

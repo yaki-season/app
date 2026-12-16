@@ -6,6 +6,8 @@ import {
   CAMPAIGN_PHASE,
   assertEarlyCampaignDefinition,
   beginBusinessDay,
+  businessRunId,
+  continueEvenings,
   claimCampaignGrillSlots,
   completeBusinessDay,
   completePrologue,
@@ -54,6 +56,28 @@ describe('S0~D5 캠페인 도메인', () => {
       dayId: 'd1',
       phase: CAMPAIGN_PHASE.PRE_OPEN,
     });
+  });
+
+  it('첫 D6을 마친 뒤에만 다음 저녁을 열고 추가 영업의 회차와 장부가 맞는지 검증한다', () => {
+    const graph = definition();
+    let state = completePrologue(initialState(), graph);
+    for (const dayId of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']) {
+      expect(continueEvenings(state, graph)).toBeNull();
+      expect(businessRunId(state)).toBe(`campaign-test:${dayId}`);
+      state = completeBusinessDay(enterSettlement(beginBusinessDay(state)), graph, {
+        dayId, completionId: `${businessRunId(state)}:complete`,
+      }).state;
+    }
+    const next = continueEvenings(state, graph);
+    expect(state.campaign).toMatchObject({ phase: 'preview', nodeId: 'd6-complete' });
+    expect(state.campaign).not.toHaveProperty('serviceNumber');
+    expect(next.campaign).toMatchObject({ phase: 'pre-open', nodeId: 'd6', dayId: 'd6', serviceNumber: 7 });
+    expect(next.economy).toEqual(state.economy);
+    expect(businessRunId(next)).toBe('campaign-test:d6:service:7');
+    expect(continueEvenings(next, graph)).toBeNull();
+    expect(validateCampaignState(next, graph).valid).toBe(true);
+    next.campaign.serviceNumber = 8;
+    expect(validateCampaignState(next, graph).valid).toBe(false);
   });
 
   it('D4 영업 전 수동 claim은 2→3칸만 반영하고 명성과 골드를 소비하지 않는다', () => {

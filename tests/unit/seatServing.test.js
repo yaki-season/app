@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { seatHasServedMenu, seatShareIndex } from '../../src/render/seatServing.js';
+import { seatHasServedMenu, seatShareIndex, waitRecoveryLabel } from '../../src/render/seatServing.js';
+
+it('부분 제공 직전과 직후 같은 주문의 실제 회복만 표시한다', () => {
+  const at = (...times) => times.map(waitRemainingMs => ({ orderId: 'order', waitRemainingMs }));
+  expect(waitRecoveryLabel('order', at(85_000, 90_000), at(95_000, 100_000))).toBe('대기 +10초');
+  expect(waitRecoveryLabel('order', at(98_390), at(100_000))).toBe('대기 +1.6초');
+  expect(waitRecoveryLabel('order', at(98_390), at(98_390))).toBe('');
+  expect(waitRecoveryLabel('order', at(98_390), at(null))).toBe('');
+  expect(waitRecoveryLabel('other', at(98_390), at(100_000))).toBe('');
+});
 
 // D2 직장인 2인: 주문 하나(맥주 2 · 네기마 2)를 두 좌석이 함께 받는다.
 function sharedOrderView(served) {
@@ -31,6 +40,21 @@ describe('공유 주문 좌석 배분', () => {
     const view = sharedOrderView({ negima: 1 });
     expect(seatHasServedMenu(view, seatOf(view, 'seat-02'), 'negima')).toBe(true);
     expect(seatHasServedMenu(view, seatOf(view, 'seat-03'), 'negima')).toBe(false);
+  });
+
+  it('공유 주문의 첫 잔은 실제 받은 두 번째 손님 앞에만 놓고 구저장 수량은 따로 배분한다', () => {
+    const view = sharedOrderView({ beer: 1, negima: 2 });
+    const [first, second] = view.seats;
+    first.customerId = 'office-a';
+    second.customerId = 'office-b';
+    view.serviceHistory = [
+      { orderId: second.orderId, customerId: second.customerId, menuId: 'beer' },
+      { orderId: first.orderId, customerId: first.customerId, menuId: 'negima' },
+    ];
+    expect(seatHasServedMenu(view, first, 'beer')).toBe(false);
+    expect(seatHasServedMenu(view, second, 'beer')).toBe(true);
+    expect(seatHasServedMenu(view, first, 'negima')).toBe(true);
+    expect(seatHasServedMenu(view, second, 'negima')).toBe(true);
   });
 
   it('두 개를 다 내면 두 자리 모두 놓인다', () => {

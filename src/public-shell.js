@@ -89,7 +89,7 @@ function actionButton(label, handler, {
       button.disabled = true;
       await operation;
     } catch (error) {
-      await showRecovery(error, { preserveMessage: '현재 저장과 설정을 변경하지 않았습니다.' });
+      await showRecovery(error, { preserveMessage: '저장한 내용과 설정은 그대로입니다.' });
     } finally {
       if (button.isConnected) button.disabled = disabled;
     }
@@ -162,8 +162,8 @@ function requestNewGame() {
     kicker: '새 게임 확인',
     title: '처음부터 다시 시작할까요?',
     content: [
-      element('p', { text: '프롤로그부터 다시 시작합니다. 첫 영업을 시작할 때 현재 진행이 새 게임으로 교체됩니다.' }),
-      element('p', { className: 'warning', text: '현재 저장은 백업으로 남습니다. 파일로 보관하려면 취소 후 저장 관리를 열어 주세요.' }),
+      element('p', { text: '프롤로그부터 다시 시작합니다. 첫 영업을 시작하면 지금까지의 진행 상황을 새 게임으로 덮어씁니다.' }),
+      element('p', { className: 'warning', text: '지금까지의 기록은 백업으로 남습니다. 따로 보관하려면 취소하고 저장 관리에서 파일을 내려받으세요.' }),
     ],
     actions: [
       actionButton('취소', shellDialogs.close),
@@ -176,12 +176,12 @@ async function downloadSave() {
   const exported = await savePort.exportFile();
   if (!exported.ok) {
     await recordDiagnostic(exported.error);
-    await showRecovery(exported.error, { preserveMessage: '활성 저장을 변경하지 않았습니다.' });
+    await showRecovery(exported.error, { preserveMessage: '지금까지 저장한 내용은 그대로입니다.' });
     return;
   }
   downloadTextFile(exported.value);
   lastOperation = 'save-exported';
-  renderStart(operationStatus('success', '저장 파일 다운로드 준비 완료', '검증된 활성 저장만 JSON 파일로 내려받았습니다.'));
+  renderStart(operationStatus('success', '저장 파일 내보내기 완료', '현재 저장 내용만 검사해 JSON 파일로 내보냈습니다.'));
 }
 
 function importButton() {
@@ -198,7 +198,7 @@ function summaryDefinition(summary) {
   for (const [term, value] of [
     ['진행 위치', summary.dayLabel],
     ['저장 지점', checkpointLabel],
-    ['완료 날짜', summary.completedDayId ?? '없음'],
+    ['마지막으로 마친 영업', summary.completedDayId ?? '없음'],
     ['저장 시각', Number.isNaN(Date.parse(summary.writtenAt)) ? '확인할 수 없음' : new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(summary.writtenAt))],
   ]) {
     list.append(element('dt', { text: term }), element('dd', { text: value }));
@@ -214,20 +214,20 @@ function renderStart(extraStatus = null) {
   const summary = saveSummary(loadResult);
   const intro = element('div', { className: 'title-intro' });
   intro.append(
-    element('p', { className: 'eyebrow', text: '다시 불을 켜는 이야기' }),
+    element('p', { className: 'eyebrow', text: '골목 끝 야키토리 가게' }),
     element('h1', { text: 'YAKI SEASON' }),
     element('p', {
       className: 'lead',
-      text: '숯불 앞에서 보내는 저녁. 한 접시를 사이에 두고, 조금씩 가까워지는 사람들.',
+      text: '꼬치 두 개에 맥주 한 잔. 오늘도 그 자리에 앉으실 거죠?',
     }),
   );
   if (extraStatus) intro.append(extraStatus);
   else if (valid) {
     intro.append(element('p', { className: 'save-resume-note', text: campaignComplete
-      ? '여섯 번의 저녁을 마쳤습니다 · 후일담을 다시 읽을 수 있어요'
-      : `${summary.dayLabel} · 마지막으로 남긴 이야기에서 계속합니다` }));
+      ? (summary.dayLabel === 'D6 완료' ? '여섯 번의 저녁을 마쳤습니다' : summary.dayLabel + ' 마감') + ' · 다음 영업을 준비할 수 있어요'
+      : `${summary.dayLabel} · 저장한 곳에서 이어서 시작합니다` }));
   } else if (!missing) {
-    intro.append(operationStatus('error', '저장 복구가 필요합니다', loadResult?.error?.message ?? '저장 상태를 읽지 못했습니다.'));
+    intro.append(operationStatus('error', '저장 복구가 필요합니다', loadResult?.error?.message ?? '저장한 내용을 읽지 못했습니다.'));
   }
 
   const menu = element('nav', {
@@ -235,7 +235,7 @@ function renderStart(extraStatus = null) {
     attributes: { 'aria-label': '시작 메뉴' },
   });
   menu.append(
-    actionButton(campaignComplete ? '후일담 다시 읽기' : '이어하기', () => navigateToScenario(), {
+    actionButton(campaignComplete ? '영업 이어가기' : '이어하기', () => navigateToScenario(), {
       disabled: !valid,
       primary: valid,
       id: 'continue-button',
@@ -271,16 +271,16 @@ async function restoreBackup(slot) {
   const restored = await savePort.restoreBackup(slot);
   if (!restored.ok) {
     await recordDiagnostic(restored.error);
-    await showRecovery(restored.error, { preserveMessage: '손상 저장을 덮어쓰지 않았습니다.' });
+    await showRecovery(restored.error, { preserveMessage: '손상된 저장 파일은 덮어쓰지 않았습니다.' });
     return;
   }
   lastOperation = `backup-restored:${slot}`;
   await refreshLoadResult();
-  renderStart(operationStatus('success', '백업 복구 완료', '검증된 백업을 활성 저장으로 복원했습니다. 기존 손상 원본은 복구 원본 영역에 보존했습니다.'));
+  renderStart(operationStatus('success', '백업 복구 완료', '백업에서 진행 상황을 복원했습니다. 손상된 원본은 복구용으로 따로 보관했습니다.'));
 }
 
 async function showRecovery(error, {
-  preserveMessage = '현재 활성 저장과 설정은 자동으로 변경하지 않았습니다.',
+  preserveMessage = '지금까지 저장한 내용과 설정은 그대로입니다.',
 } = {}) {
   setScreen(SCREEN.RECOVERY);
   await recordDiagnostic(error);
@@ -304,7 +304,7 @@ async function showRecovery(error, {
       article.append(card);
     }
   }
-  const actions = element('nav', { className: 'menu', attributes: { 'aria-label': '복구 행동' } });
+  const actions = element('nav', { className: 'menu', attributes: { 'aria-label': '복구 방법' } });
   actions.append(
     actionButton('다시 확인', async () => {
       await refreshLoadResult();
@@ -328,7 +328,7 @@ function renderImportReview(validation, text) {
   const article = element('article');
   article.append(
     element('p', { className: 'eyebrow', text: '저장 파일 검증' }),
-    element('h1', { text: '호환 저장 확인' }),
+    element('h1', { text: '이 파일을 불러올까요?' }),
     element('p', { className: 'read-only-mark', text: '검증 완료 · 아직 교체하지 않음' }),
     summaryDefinition({
       dayLabel: summary.completedDayId?.toUpperCase() ?? '시작 전',
@@ -343,12 +343,12 @@ function renderImportReview(validation, text) {
     actionButton('검증된 저장으로 교체', async () => {
       const imported = await savePort.importFile(text);
       if (!imported.ok) {
-        await showRecovery(imported.error, { preserveMessage: '기존 정상 저장은 그대로 유지했습니다.' });
+        await showRecovery(imported.error, { preserveMessage: '기존 저장 파일은 그대로입니다.' });
         return;
       }
       lastOperation = 'save-imported-with-backup';
       await refreshLoadResult();
-      renderStart(operationStatus('success', '저장 교체 완료', '기존 정상 저장을 backup-1로 보존한 뒤 검증된 파일을 활성화했습니다.'));
+      renderStart(operationStatus('success', '저장 교체 완료', '기존 기록은 backup-1에 보관했습니다. 이제 불러온 파일로 이어서 플레이할 수 있습니다.'));
     }, { primary: true, id: 'confirm-import-button' }),
   );
   const grid = element('div', { className: 'screen-grid' });
@@ -363,13 +363,13 @@ async function handleSelectedFile(file) {
     text = await readTextFile(file);
   } catch (error) {
     error.code = 'FILE_READ_REJECTED';
-    await showRecovery(error, { preserveMessage: '파일을 읽기 전에 기존 저장을 그대로 보존했습니다.' });
+    await showRecovery(error, { preserveMessage: '기존 저장 파일은 그대로입니다.' });
     return;
   }
   const validation = await savePort.validateImportFile(text);
   if (!validation.ok) {
     lastOperation = `save-import-rejected:${validation.error.code}`;
-    await showRecovery(validation.error, { preserveMessage: '비호환 파일을 거부했으며 기존 저장과 백업은 변경하지 않았습니다.' });
+    await showRecovery(validation.error, { preserveMessage: '이 파일은 현재 버전과 호환되지 않습니다. 기존 저장과 백업은 그대로입니다.' });
     return;
   }
   lastOperation = 'save-import-validated';

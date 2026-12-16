@@ -15,7 +15,7 @@ import {
   resolveD1CustomerAsset,
 } from '../assets/runtimeAssetResolver.js';
 
-const labels = { entering:'손님이 입장 중입니다.', ordering:'주문을 고민하고 있습니다.', waiting:'주문을 기다리고 있습니다.', 'partially-served':'생맥주를 받았습니다. 네기마를 기다립니다.', reacting:'첫 주문을 맛보고 있습니다.', completed:'첫 주문이 완료되었습니다.' };
+const labels = { entering:'손님이 들어오고 있어요.', ordering:'메뉴를 고르고 있어요.', waiting:'주문한 음식을 기다리고 있어요.', 'partially-served':'생맥주는 받았어요. 네기마를 기다리고 있어요.', reacting:'첫 주문을 맛보고 있어요.', completed:'첫 주문을 모두 냈어요.' };
 function sceneKind(phase) {
   if (phase === D1_PHASE.DRINK) return 'drink';
   if (phase === D1_PHASE.ASSEMBLY) return 'assembly';
@@ -80,7 +80,7 @@ export function mountD1({ assets, onArt, onScene } = {}) {
   }
   function renderPrepared() {
     preparedList.replaceChildren();
-    if (!state.prepared.length) { const empty = document.createElement('span'); empty.textContent = '준비된 완성품이 없습니다.'; preparedList.append(empty); return; }
+    if (!state.prepared.length) { const empty = document.createElement('span'); empty.textContent = '아직 다 만든 메뉴가 없어요.'; preparedList.append(empty); return; }
     for (const card of state.prepared) {
       const node = button(`${card.menuId === MENU.DRAFT_BEER ? '생맥주' : '네기마'} x${card.quantity} · ${card.quality}`, (s) => beginServing(s, card.id));
       node.className = 'prepared-card'; node.dataset.testid = `prepared-${card.menuId}`; node.setAttribute('aria-label', `${card.menuId} ${card.quantity}개 제공 선택`);

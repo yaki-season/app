@@ -79,7 +79,7 @@ export function saveSummary(loadResult) {
     checkpointType: envelope.checkpointType,
     completedDayId: envelope.completedDayId,
     nodeId,
-    dayLabel: nodeId === 'd6-complete' ? 'D6 완료' : nodeId.toUpperCase(),
+    dayLabel: envelope.payload.campaign.serviceNumber ? envelope.payload.campaign.serviceNumber + '번째 저녁' : nodeId === 'd6-complete' ? 'D6 완료' : nodeId.toUpperCase(),
     writtenAt: envelope.writtenAt,
   });
 }

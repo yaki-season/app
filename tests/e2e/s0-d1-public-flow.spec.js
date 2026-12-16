@@ -187,7 +187,7 @@ test('키보드 S0 두 입력 뒤 점화 대사를 스킵해 실제 D1을 부팅
     await page.keyboard.press('Enter');
   }
   await expect(page.locator('body')).toHaveAttribute('data-dialogue-id', 'DLG-S0-001');
-  await expect(page.locator('.dialogue')).toContainText('짐만 정리하고 돌아가려고 했는데');
+  await expect(page.locator('.dialogue')).toContainText('오늘은 카운터 밑에 있는 것만 싸 가자');
   await skipStory(page);
   await skipStory(page);
   await waitForD1Boot(page);
